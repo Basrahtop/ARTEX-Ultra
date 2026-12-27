@@ -112,7 +112,26 @@ Phase 0 also produced the current-state audit and gap analysis the rest of the p
 
 ### Screens
 
-Real captures of the shipped page (System → Threat intel), taken against a local instance with demo data. Every value shown is a sample: the sources, rules and indicators are synthetic, and the hosts use documentation address ranges (`198.51.100.0/24`, `203.0.113.0/24`, `2001:db8::/32`).
+Current UI captures use a local instance and synthetic demo data. The WAF example is a harmless local `403` challenge response; no external target is contacted.
+
+<p align="center">
+  <img src="screenshots/en/waf-traffic.png" width="900" alt="Traffic page with a Cloudflare WAF badge below a 403 response"><br>
+  <sub><b>Passive WAF classification</b> — the Traffic page marks an intercepted response with the identified vendor. Detection is passive: Ultra does not mutate, retry or bypass the request.</sub>
+</p>
+
+<p align="center">
+  <img src="screenshots/en/waf-evidence.png" width="900" alt="WAF evidence panel showing vendor, interception type, confidence and fixed signals"><br>
+  <sub><b>Explainable WAF evidence</b> — opening the exchange shows the vendor, interception type, confidence and fixed evidence signals. Dynamic response content is not copied into the assessment.</sub>
+</p>
+
+<p align="center">
+  <img src="screenshots/en/local-model-gateways.png" width="900" alt="Local model gateway picker in the new LLM profile dialog"><br>
+  <sub><b>Local model gateways</b> — one-click presets for Magpie, CC Switch, LiteLLM, Ollama and other loopback routers. Magpie routing groups use <code>group/&lt;id&gt;</code>; selection stays local and credentials are not imported.</sub>
+</p>
+
+<h4>Threat-intelligence hub</h4>
+
+Real captures of the shipped pages (System → Threat intel), taken against a local instance with demo data. Every value shown is a sample: the sources, rules and indicators are synthetic, and the hosts use documentation address ranges (`198.51.100.0/24`, `203.0.113.0/24`, `2001:db8::/32`).
 
 <p align="center">
   <img src="screenshots/en/sources.png" width="900" alt="Registered intelligence sources with license, trust level and state"><br>

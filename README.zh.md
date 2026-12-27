@@ -69,6 +69,18 @@ ARTEX Ultra 保留上游的自主多智能体渗透引擎，在它外面加了�
 
 > 完整交互见[在线 Demo](https://artex-demo.vercel.app/)。
 
+当前界面截图使用本地实例与合成样例。WAF 示例来自本地无害 `403` 挑战响应，不连接外部目标。
+
+| 流量页 WAF 标签 | WAF 识别证据 |
+| :---: | :---: |
+| ![流量页 WAF 标签](screenshots/waf-traffic.png) | ![WAF 识别证据](screenshots/waf-evidence.png) |
+
+| 本地模型网关 | 运行时防护 |
+| :---: | :---: |
+| ![本地模型网关](screenshots/local-model-gateways.png) | ![运行时防护](screenshots/runtime-guard.png) |
+
+**被动 WAF 识别**在「功能 → 流量」中被识别响应的状态码下方显示厂商标签；点击该行可查看拦截类型、置信度与固定证据。**本地模型网关**位于「系统 → LLM → 新建模型配置」；**运行时防护**位于「系统 → 情报中心 → 运行时防护」。
+
 | 仪表盘（总览 / Token 消耗 / 活动流） | 任务列表 |
 | :---: | :---: |
 | ![仪表盘](screenshots/dashboard.png) | ![任务](screenshots/tasks.png) |
