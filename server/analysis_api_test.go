@@ -26,6 +26,10 @@ func TestAnalysisRBACMatrix(t *testing.T) {
 		{http.MethodPost, "/api/v1/security/analysis/sast/scans", "security_operator", true},
 		{http.MethodPost, "/api/v1/security/analysis/patches", "security_operator", true},
 		{http.MethodPost, "/api/v1/security/analysis/intel/documents", "security_operator", true},
+		{http.MethodPost, "/api/v1/security/analysis/intel/verify-citations", "security_operator", true},
+		{http.MethodGet, "/api/v1/security/analysis/compliance/posture", "viewer", true},
+		{http.MethodPost, "/api/v1/security/analysis/compliance/sboms/generate", "operator", false},
+		{http.MethodPost, "/api/v1/security/analysis/compliance/sboms/generate", "security_operator", true},
 		// Approve/Reject routes require approver / security_admin / admin (NOT security_operator)
 		{http.MethodPost, "/api/v1/security/analysis/patches/1/approve", "security_operator", false},
 		{http.MethodPost, "/api/v1/security/analysis/patches/1/reject", "security_operator", false},

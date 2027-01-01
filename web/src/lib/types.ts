@@ -2230,3 +2230,92 @@ export interface IntelTimeline {
   created_at: string;
 }
 
+export interface SASTCodeSlice {
+  file_path: string;
+  start_line: number;
+  end_line: number;
+  focus_line: number;
+  enclosing_function?: string;
+  lines: { number: number; text: string }[];
+  callers?: { file_path: string; line: number; text: string }[];
+  tainted: boolean;
+  taint_reason?: string;
+}
+
+export interface IntelCitationAudit {
+  total_count: number;
+  valid: string[];
+  invalid: string[];
+  grounded: boolean;
+}
+
+export interface ComplianceASVSChapter {
+  chapter_id: string;
+  title: string;
+  status: "pass" | "warning" | "fail";
+  issue_count: number;
+  high_plus: number;
+  cwes: string[];
+}
+
+export interface ComplianceCWETop25Hit {
+  cwe: string;
+  name: string;
+  rank: number;
+  count: number;
+}
+
+export interface ComplianceSBOMSummary {
+  bom_format: string;
+  spec_version: string;
+  project_name: string;
+  component_count: number;
+  by_ecosystem: Record<string, number>;
+  by_license: Record<string, number>;
+  missing_version: number;
+  missing_purl: number;
+  vulnerability_count: number;
+  vulns_by_severity: Record<string, number>;
+}
+
+export interface CompliancePostureReport {
+  project_name: string;
+  generated_at: string;
+  overall_score: number;
+  grade: string;
+  active_issues: number;
+  by_severity: Record<string, number>;
+  cwe_top25_hits?: ComplianceCWETop25Hit[];
+  asvs_chapters: ComplianceASVSChapter[];
+  artifact_count: number;
+  average_hardening: number;
+  packed_artifact_count: number;
+  patch_metrics: {
+    total: number;
+    verified: number;
+    approved: number;
+    first_attempt_rate: number;
+    regression_free: number;
+  };
+  sbom?: ComplianceSBOMSummary;
+  gate: {
+    verdict: "pass" | "warn" | "block";
+    reasons: string[];
+  };
+  report_sha256: string;
+}
+
+export interface SBOMRecord {
+  id: number;
+  project_name: string;
+  source_kind: "generated" | "imported";
+  repo_dir?: string;
+  bom_format: string;
+  spec_version: string;
+  component_count: number;
+  vulnerability_count: number;
+  summary: ComplianceSBOMSummary;
+  created_by: string;
+  created_at: string;
+}
+

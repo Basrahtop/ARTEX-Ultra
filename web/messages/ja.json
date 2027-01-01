@@ -4191,5 +4191,54 @@
     "time": "日時",
     "empty": "記録された判定はまだありません。",
     "saved": "実行ポリシーを保存しました。"
+  },
+  "analysisPage": {
+    "title": "エンタープライズ AppSec 分析ワークベンチ",
+    "subtitle": "SAST・CWE トリアージ、防御的バイナリ強化・フォレンジック、隔離パッチ回帰検証、引用付き脅威インテル QA、OWASP ASVS / CycloneDX SBOM コンプライアンス。",
+    "refresh": "更新",
+    "tabs": {
+      "sast": "SAST & CWE",
+      "binary": "バイナリフォレンジック",
+      "patches": "パッチと回帰検証",
+      "intel": "脅威インテル QA",
+      "compliance": "コンプライアンス & SBOM"
+    },
+    "sast": {
+      "analyzersTitle": "導入済み静的解析ツール",
+      "analyzersDesc": "PATH 上のツールを自動検出します。Dockerfile.analysis で全ツールを導入できます。",
+      "scanTitle": "ローカル静的スキャン実行",
+      "scanDesc": "読み取り専用サンドボックスで解析を実行し CWE 正規化結果を保存します。",
+      "sarifTitle": "SARIF 2.1.0 インポート",
+      "sarifDesc": "Semgrep、CodeQL、gosec、Bandit、Trivy の SARIF を取り込みプロンプト注入を検査します。",
+      "issuesTitle": "正規化済み SAST 検出項目",
+      "sliceBtn": "コード確認",
+      "sliceDialogTitle": "関数コンテキストと呼び出し元",
+      "callersHeading": "クロスファイル呼び出し元"
+    },
+    "binary": {
+      "title": "静的バイナリ強化・フォレンジック監査",
+      "desc": "バイナリを実行せず ELF/PE/Mach-O を静的解析。PIE/ASLR、NX/DEP、RELRO、Canary、CFG、署名、セクションエントロピーを監査します。",
+      "sectionsHeading": "セクションエントロピー一覧"
+    },
+    "patches": {
+      "proposeTitle": "セキュリティパッチ候補の作成",
+      "proposeDesc": "Unified Diff の安全性を検証し、隔離 git worktree で回帰テストを実施後、RBAC 承認を受けます。",
+      "diffTitle": "Unified Diff と検証履歴",
+      "inspectBtn": "詳細"
+    },
+    "intel": {
+      "ingestTitle": "長文脅威アドバイザリの取り込み",
+      "searchTitle": "引用付きマルチホップ検索",
+      "auditTitle": "引用根拠チェッカー",
+      "auditDesc": "要約内の [doc:X#chunk:Y] 引用が実在するインデックス済みチャンクに対応するか検証します。",
+      "timelineTitle": "タイムラインビルダー",
+      "timelineDesc": "引用付きの時系列インシデントタイムラインを保存します。"
+    },
+    "compliance": {
+      "postureTitle": "OWASP ASVS v4.0.3 & CWE Top 25 評価",
+      "downloadMd": "Markdown レポート出力",
+      "sbomTitle": "CycloneDX 1.5 SBOM 生成・インポート",
+      "sbomDesc": "go.mod、package.json、requirements.txt、Cargo.toml から CycloneDX 1.5 SBOM を生成、または外部 SBOM を取り込みます。"
+    }
   }
 }

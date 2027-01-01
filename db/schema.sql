@@ -2110,3 +2110,21 @@ CREATE TABLE IF NOT EXISTS intel_timelines (
 );
 CREATE INDEX IF NOT EXISTS idx_intel_timelines_tenant_time ON intel_timelines(tenant_id, id DESC);
 
+-- U.5 Compliance & CycloneDX 1.5 SBOM Snapshots
+CREATE TABLE IF NOT EXISTS compliance_sboms (
+    id                  BIGSERIAL PRIMARY KEY,
+    tenant_id           TEXT NOT NULL DEFAULT 'default',
+    project_name        TEXT NOT NULL,
+    source_kind         TEXT NOT NULL DEFAULT 'generated' CHECK (source_kind IN ('generated','imported')),
+    repo_dir            TEXT NOT NULL DEFAULT '',
+    bom_format          TEXT NOT NULL DEFAULT 'CycloneDX',
+    spec_version        TEXT NOT NULL DEFAULT '1.5',
+    component_count     INTEGER NOT NULL DEFAULT 0,
+    vulnerability_count INTEGER NOT NULL DEFAULT 0,
+    summary             JSONB NOT NULL DEFAULT '{}'::jsonb,
+    bom                 JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_by          TEXT NOT NULL DEFAULT '',
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_compliance_sboms_tenant_time ON compliance_sboms(tenant_id, id DESC);
+

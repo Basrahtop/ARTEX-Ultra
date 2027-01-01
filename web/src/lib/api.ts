@@ -94,7 +94,9 @@ import type {
   SecuritySource,
   SecurityUser,
   BinArtifact,
+  CompliancePostureReport,
   IntelChunk,
+  IntelCitationAudit,
   IntelDocument,
   IntelTimeline,
   IntelTimelineEvent,
@@ -102,8 +104,10 @@ import type {
   PatchCandidate,
   PatchRun,
   SASTAnalyzerInfo,
+  SASTCodeSlice,
   SASTIssue,
   SASTScan,
+  SBOMRecord,
   SessionTokenUsage,
   Settings,
   Severity,
@@ -1611,4 +1615,29 @@ export const api = {
     get<{ timelines: IntelTimeline[] }>(`/v1/security/analysis/intel/timelines?limit=${limit}`).then((r) => arr(r.timelines)),
   analysisCreateIntelTimeline: (body: { title: string; description?: string; document_ids?: number[]; events: IntelTimelineEvent[] }) =>
     post<IntelTimeline>("/v1/security/analysis/intel/timelines", body),
+  analysisSliceCode: (body: {
+    repo_root: string;
+    file_path: string;
+    focus_line: number;
+    before_lines?: number;
+    after_lines?: number;
+    include_callers?: boolean;
+  }) => post<SASTCodeSlice>("/v1/security/analysis/sast/slice", body),
+  analysisVerifyCitations: (answer: string) =>
+    post<IntelCitationAudit>("/v1/security/analysis/intel/verify-citations", { answer }),
+  analysisCompliancePosture: (project?: string) => {
+    const q = project ? `?project=${encodeURIComponent(project)}` : "";
+    return get<{ report: CompliancePostureReport; markdown: string }>(`/v1/security/analysis/compliance/posture${q}`);
+  },
+  analysisComplianceMarkdownUrl: (project?: string) => {
+    const sp = new URLSearchParams({ format: "markdown" });
+    if (project) sp.set("project", project);
+    return `/api/v1/security/analysis/compliance/posture?${sp}`;
+  },
+  analysisSBOMs: (limit = 30) =>
+    get<{ sboms: SBOMRecord[] }>(`/v1/security/analysis/compliance/sboms?limit=${limit}`).then((r) => arr(r.sboms)),
+  analysisGenerateSBOM: (body: { repo_dir: string; project_name?: string }) =>
+    post<SBOMRecord>("/v1/security/analysis/compliance/sboms/generate", body),
+  analysisImportSBOM: (sbom: string) =>
+    post<SBOMRecord>("/v1/security/analysis/compliance/sboms/import", { sbom }),
 };

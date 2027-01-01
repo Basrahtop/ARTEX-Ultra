@@ -4191,5 +4191,54 @@
     "time": "시각",
     "empty": "아직 기록된 판정이 없습니다.",
     "saved": "실행 정책을 저장했습니다."
+  },
+  "analysisPage": {
+    "title": "엔터프라이즈 AppSec 분석 워크벤치",
+    "subtitle": "SAST 및 CWE 분류, 방어적 바이너리 하드닝·포렌식, 격리 패치 회귀 검증, 출처 기반 위협 인텔리전스 QA 및 OWASP ASVS / CycloneDX SBOM 컴플라이언스.",
+    "refresh": "새로고침",
+    "tabs": {
+      "sast": "SAST 및 CWE",
+      "binary": "바이너리 포렌식",
+      "patches": "패치 및 회귀",
+      "intel": "위협 인텔 QA",
+      "compliance": "컴플라이언스 & SBOM"
+    },
+    "sast": {
+      "analyzersTitle": "설치된 정적 분석기",
+      "analyzersDesc": "PATH에서 자동 감지됩니다. Dockerfile.analysis로 전체 분석 도구를 설치할 수 있습니다.",
+      "scanTitle": "로컬 정적 스캔 실행",
+      "scanDesc": "읽기 전용 샌드박스에서 분석기를 실행하고 CWE 정규화 결과를 저장합니다.",
+      "sarifTitle": "SARIF 2.1.0 가져오기",
+      "sarifDesc": "Semgrep, CodeQL, gosec, Bandit, Trivy SARIF 보고서를 가져오고 프롬프트 인젝션을 검사합니다.",
+      "issuesTitle": "정규화된 SAST 이슈",
+      "sliceBtn": "코드 슬라이스",
+      "sliceDialogTitle": "함수 문맥 및 호출자 참조",
+      "callersHeading": "크로스 파일 호출자"
+    },
+    "binary": {
+      "title": "정적 바이너리 하드닝 및 포렌식 감사",
+      "desc": "실행 없이 ELF/PE/Mach-O를 읽기 전용 분석합니다. PIE/ASLR, NX/DEP, RELRO, Canary, CFG, 코드 서명 및 섹션 엔트로피를 점검합니다.",
+      "sectionsHeading": "섹션 엔트로피 테이블"
+    },
+    "patches": {
+      "proposeTitle": "보안 패치 후보 제안",
+      "proposeDesc": "통합 diff 경로 안전성 검증 후 격리된 git worktree에서 회귀 테스트를 실행하고 RBAC 승인을 거칩니다.",
+      "diffTitle": "Unified Diff 및 검증 이력",
+      "inspectBtn": "상세 보기"
+    },
+    "intel": {
+      "ingestTitle": "장문 위협 권고문 색인",
+      "searchTitle": "출처 기반 멀티홉 검색",
+      "auditTitle": "인용 근거 검증기",
+      "auditDesc": "요약문에 포함된 [doc:X#chunk:Y] 인용이 실제 색인된 청크에 존재하는지 검증합니다.",
+      "timelineTitle": "타임라인 빌더",
+      "timelineDesc": "출처가 연결된 시간순 보안 이벤트 타임라인을 저장합니다."
+    },
+    "compliance": {
+      "postureTitle": "OWASP ASVS v4.0.3 및 CWE Top 25 태세",
+      "downloadMd": "Markdown 보고서 다운로드",
+      "sbomTitle": "CycloneDX 1.5 SBOM 생성 및 가져오기",
+      "sbomDesc": "go.mod, package.json, requirements.txt, Cargo.toml에서 CycloneDX 1.5 SBOM을 생성하거나 외부 SBOM을 가져옵니다."
+    }
   }
 }

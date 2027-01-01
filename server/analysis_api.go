@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/Autumn-27/artex/analysis/binforensics"
+	"github.com/Autumn-27/artex/analysis/compliance"
 	"github.com/Autumn-27/artex/analysis/intelqa"
 	"github.com/Autumn-27/artex/analysis/patch"
 	"github.com/Autumn-27/artex/analysis/sast"
@@ -51,6 +52,13 @@ func (s *Server) registerAnalysisRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/security/analysis/intel/documents/{id}/extract-iocs", s.analysisExtractIntelIOCs)
 	mux.HandleFunc("GET /api/v1/security/analysis/intel/timelines", s.analysisListIntelTimelines)
 	mux.HandleFunc("POST /api/v1/security/analysis/intel/timelines", s.analysisCreateIntelTimeline)
+	mux.HandleFunc("POST /api/v1/security/analysis/intel/verify-citations", s.analysisVerifyCitations)
+
+	// Compliance, OWASP ASVS / CWE Top 25 Posture & CycloneDX 1.5 SBOM
+	mux.HandleFunc("GET /api/v1/security/analysis/compliance/posture", s.analysisCompliancePosture)
+	mux.HandleFunc("GET /api/v1/security/analysis/compliance/sboms", s.analysisListSBOMs)
+	mux.HandleFunc("POST /api/v1/security/analysis/compliance/sboms/generate", s.analysisGenerateSBOM)
+	mux.HandleFunc("POST /api/v1/security/analysis/compliance/sboms/import", s.analysisImportSBOM)
 }
 
 func (s *Server) auditAnalysisEvent(r *http.Request, module, action string, attrs map[string]any) {
@@ -646,5 +654,156 @@ func (s *Server) analysisCreateIntelTimeline(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	s.auditAnalysisEvent(r, "intelqa", "create_timeline", map[string]any{"timeline_id": rec.ID, "events": len(rec.Events)})
+	writeJSON(w, 201, rec)
+}
+
+func (s *Server) analysisVerifyCitations(w http.ResponseWriter, r *http.Request) {
+	pg := s.pg(w)
+	if pg == nil {
+		return
+	}
+	var req struct {
+		Answer string `json:"answer"`
+	}
+	if err := decode(r, &req); err != nil {
+		writeErr(w, 400, "bad json: "+err.Error())
+		return
+	}
+	refs, err := pg.ExistingIntelChunkRefs()
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	auditRes := intelqa.VerifyCitations(req.Answer, refs)
+	writeJSON(w, 200, auditRes)
+}
+
+// ---- Compliance, OWASP ASVS & CycloneDX SBOM handlers ----
+
+func (s *Server) analysisCompliancePosture(w http.ResponseWriter, r *http.Request) {
+	pg := s.pg(w)
+	if pg == nil {
+		return
+	}
+	issues, err := pg.ListSASTIssues(0, "", "", "", 500)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	artifacts, err := pg.ListBinArtifacts(100)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	patches, err := pg.ListPatchCandidates(100)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	sboms, _ := pg.ListSBOMs(1)
+
+	in := compliance.PostureInput{
+		ProjectName: strings.TrimSpace(r.URL.Query().Get("project")),
+	}
+	for _, iss := range issues {
+		in.Issues = append(in.Issues, compliance.IssueInput{
+			CWE: iss.CWE, Severity: iss.Severity, TriageStatus: iss.TriageStatus,
+		})
+	}
+	for _, art := range artifacts {
+		in.Artifacts = append(in.Artifacts, compliance.ArtifactInput{
+			FileName: art.FileName, HardeningScore: art.HardeningScore,
+			HardeningGrade: art.HardeningGrade, PackedSuspected: art.PackedSuspected,
+		})
+	}
+	for _, p := range patches {
+		in.Patches = append(in.Patches, compliance.PatchInput{
+			Status: p.Status, FirstAttemptPass: p.FirstAttemptPass, RegressionFree: p.RegressionFree,
+		})
+	}
+	if len(sboms) > 0 {
+		sum := sboms[0].Summary
+		in.SBOM = &sum
+	}
+
+	rep := compliance.EvaluatePosture(in)
+	if strings.EqualFold(r.URL.Query().Get("format"), "markdown") {
+		w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
+		w.Header().Set("Content-Disposition", `attachment; filename="artex-appsec-posture.md"`)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(compliance.RenderMarkdownReport(rep)))
+		return
+	}
+	writeJSON(w, 200, map[string]any{
+		"report":   rep,
+		"markdown": compliance.RenderMarkdownReport(rep),
+	})
+}
+
+func (s *Server) analysisListSBOMs(w http.ResponseWriter, r *http.Request) {
+	pg := s.pg(w)
+	if pg == nil {
+		return
+	}
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	items, err := pg.ListSBOMs(limit)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]any{"sboms": items})
+}
+
+func (s *Server) analysisGenerateSBOM(w http.ResponseWriter, r *http.Request) {
+	pg := s.pg(w)
+	if pg == nil {
+		return
+	}
+	var req struct {
+		RepoDir     string `json:"repo_dir"`
+		ProjectName string `json:"project_name"`
+	}
+	if err := decode(r, &req); err != nil {
+		writeErr(w, 400, "bad json: "+err.Error())
+		return
+	}
+	resolved := s.resolveAnalysisPath(req.RepoDir)
+	bom, sum, err := compliance.GenerateCycloneDX(resolved, req.ProjectName)
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	rec, err := pg.SaveSBOM("generated", resolved, bom, sum, securityActor(r))
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	s.auditAnalysisEvent(r, "compliance", "generate_sbom", map[string]any{"sbom_id": rec.ID, "components": rec.ComponentCount})
+	writeJSON(w, 201, rec)
+}
+
+func (s *Server) analysisImportSBOM(w http.ResponseWriter, r *http.Request) {
+	pg := s.pg(w)
+	if pg == nil {
+		return
+	}
+	var req struct {
+		SBOM string `json:"sbom"`
+	}
+	if err := decode(r, &req); err != nil {
+		writeErr(w, 400, "bad json: "+err.Error())
+		return
+	}
+	bom, sum, err := compliance.ParseCycloneDX([]byte(req.SBOM))
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	rec, err := pg.SaveSBOM("imported", "", bom, sum, securityActor(r))
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	s.auditAnalysisEvent(r, "compliance", "import_sbom", map[string]any{"sbom_id": rec.ID, "components": rec.ComponentCount})
 	writeJSON(w, 201, rec)
 }

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Autumn-27/artex/analysis/binforensics"
+	"github.com/Autumn-27/artex/analysis/compliance"
 	"github.com/Autumn-27/artex/analysis/intelqa"
 	"github.com/Autumn-27/artex/analysis/patch"
 	"github.com/Autumn-27/artex/analysis/sast"
@@ -1042,6 +1043,109 @@ LIMIT $2`, DefaultTenant, limit)
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+// ---- U.5 Compliance & CycloneDX SBOM Persistence ----
+
+type SBOMRecord struct {
+	ID                 int64                   `json:"id"`
+	ProjectName        string                  `json:"project_name"`
+	SourceKind         string                  `json:"source_kind"`
+	RepoDir            string                  `json:"repo_dir,omitempty"`
+	BOMFormat          string                  `json:"bom_format"`
+	SpecVersion        string                  `json:"spec_version"`
+	ComponentCount     int                     `json:"component_count"`
+	VulnerabilityCount int                     `json:"vulnerability_count"`
+	Summary            compliance.SBOMSummary  `json:"summary"`
+	BOM                compliance.CycloneDXBOM `json:"bom,omitempty"`
+	CreatedBy          string                  `json:"created_by"`
+	CreatedAt          time.Time               `json:"created_at"`
+}
+
+func (d *DB) SaveSBOM(sourceKind, repoDir string, bom *compliance.CycloneDXBOM, sum *compliance.SBOMSummary, actor string) (*SBOMRecord, error) {
+	if bom == nil || sum == nil {
+		return nil, errors.New("valid CycloneDX BOM and summary are required")
+	}
+	if sourceKind != "imported" {
+		sourceKind = "generated"
+	}
+	projectName := strings.TrimSpace(sum.ProjectName)
+	if projectName == "" {
+		projectName = "ARTEX-Ultra Project"
+	}
+	sumJSON, _ := json.Marshal(sum)
+	bomJSON, _ := json.Marshal(bom)
+	var id int64
+	var createdAt time.Time
+	err := d.QueryRow(`
+INSERT INTO compliance_sboms(
+  tenant_id, project_name, source_kind, repo_dir, bom_format, spec_version,
+  component_count, vulnerability_count, summary, bom, created_by
+) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+RETURNING id, created_at`,
+		DefaultTenant, projectName, sourceKind, strings.TrimSpace(repoDir), sum.BOMFormat,
+		sum.SpecVersion, sum.ComponentCount, sum.VulnerabilityCount, sumJSON, bomJSON, actor,
+	).Scan(&id, &createdAt)
+	if err != nil {
+		return nil, err
+	}
+	return &SBOMRecord{
+		ID: id, ProjectName: projectName, SourceKind: sourceKind, RepoDir: strings.TrimSpace(repoDir),
+		BOMFormat: sum.BOMFormat, SpecVersion: sum.SpecVersion, ComponentCount: sum.ComponentCount,
+		VulnerabilityCount: sum.VulnerabilityCount, Summary: *sum, BOM: *bom,
+		CreatedBy: actor, CreatedAt: createdAt,
+	}, nil
+}
+
+func (d *DB) ListSBOMs(limit int) ([]SBOMRecord, error) {
+	if limit <= 0 || limit > 100 {
+		limit = 30
+	}
+	rows, err := d.Query(`
+SELECT id, project_name, source_kind, repo_dir, bom_format, spec_version,
+       component_count, vulnerability_count, summary, created_by, created_at
+FROM compliance_sboms
+WHERE tenant_id = $1
+ORDER BY id DESC
+LIMIT $2`, DefaultTenant, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []SBOMRecord{}
+	for rows.Next() {
+		var r SBOMRecord
+		var sumRaw []byte
+		if err := rows.Scan(
+			&r.ID, &r.ProjectName, &r.SourceKind, &r.RepoDir, &r.BOMFormat, &r.SpecVersion,
+			&r.ComponentCount, &r.VulnerabilityCount, &sumRaw, &r.CreatedBy, &r.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		_ = json.Unmarshal(sumRaw, &r.Summary)
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// ExistingIntelChunkRefs returns the set of all valid [doc:X#chunk:Y] handles
+// currently indexed for this tenant so citation audits can ground answers.
+func (d *DB) ExistingIntelChunkRefs() (map[string]bool, error) {
+	rows, err := d.Query(`SELECT document_id, seq FROM intel_chunks WHERE tenant_id = $1`, DefaultTenant)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	refs := map[string]bool{}
+	for rows.Next() {
+		var docID int64
+		var seq int
+		if err := rows.Scan(&docID, &seq); err != nil {
+			return nil, err
+		}
+		refs[intelqa.FormatCitation(docID, seq)] = true
+	}
+	return refs, rows.Err()
 }
 
 func nonNilStrings(in []string) []string {

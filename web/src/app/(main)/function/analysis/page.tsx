@@ -4,10 +4,14 @@ import * as React from "react";
 
 import {
   CheckCircle2Icon,
+  ClipboardCheckIcon,
+  Code2Icon,
+  DownloadIcon,
   FileCode2Icon,
   FileSearch2Icon,
   GitPullRequestIcon,
   PlayIcon,
+  PlusIcon,
   RefreshCwIcon,
   SearchIcon,
   ShieldAlertIcon,
@@ -15,11 +19,13 @@ import {
   UploadIcon,
   XCircleIcon,
 } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -29,14 +35,19 @@ import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
 import type {
   BinArtifact,
+  CompliancePostureReport,
   IntelChunk,
+  IntelCitationAudit,
   IntelDocument,
   IntelTimeline,
+  IntelTimelineEvent,
   PatchCandidate,
   PatchRun,
   SASTAnalyzerInfo,
+  SASTCodeSlice,
   SASTIssue,
   SASTScan,
+  SBOMRecord,
   SecuritySource,
 } from "@/lib/types";
 
@@ -56,6 +67,14 @@ const GRADE_STYLE: Record<string, string> = {
   F: "bg-red-500/15 text-red-600 dark:text-red-400",
 };
 
+const GATE_STYLE: Record<string, string> = {
+  pass: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400",
+  warn: "bg-amber-500/15 text-amber-600 dark:text-amber-400",
+  warning: "bg-amber-500/15 text-amber-600 dark:text-amber-400",
+  block: "bg-red-500/15 text-red-600 dark:text-red-400",
+  fail: "bg-red-500/15 text-red-600 dark:text-red-400",
+};
+
 function Pill({ text, cls }: { text: string; cls?: string }) {
   return (
     <span className={`inline-flex items-center rounded-full px-2 py-0.5 font-medium text-[11px] ${cls ?? "bg-muted text-muted-foreground"}`}>
@@ -64,7 +83,28 @@ function Pill({ text, cls }: { text: string; cls?: string }) {
   );
 }
 
+function UnifiedDiffViewer({ diff }: { diff: string }) {
+  const lines = diff.replace(/\r\n/g, "\n").split("\n");
+  return (
+    <div className="max-h-72 overflow-auto rounded-md border bg-zinc-950 p-2 font-mono text-xs text-zinc-200">
+      {lines.map((line, i) => {
+        let cls = "text-zinc-300";
+        if (line.startsWith("+") && !line.startsWith("+++")) cls = "bg-emerald-950/70 text-emerald-300";
+        else if (line.startsWith("-") && !line.startsWith("---")) cls = "bg-red-950/70 text-red-300";
+        else if (line.startsWith("@@")) cls = "bg-sky-950/70 text-sky-300";
+        else if (line.startsWith("---") || line.startsWith("+++")) cls = "font-semibold text-amber-300";
+        return (
+          <div key={i} className={`whitespace-pre px-1.5 py-0.5 ${cls}`}>
+            {line || " "}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export default function AppSecAnalysisPage() {
+  const t = useTranslations("analysisPage");
   const [tab, setTab] = React.useState("sast");
   const [loading, setLoading] = React.useState(false);
 
@@ -76,6 +116,9 @@ export default function AppSecAnalysisPage() {
   const [sarifText, setSarifText] = React.useState("");
   const [sarifTool, setSarifTool] = React.useState("semgrep");
   const [sevFilter, setSevFilter] = React.useState("all");
+  const [sliceOpen, setSliceOpen] = React.useState(false);
+  const [sliceData, setSliceData] = React.useState<SASTCodeSlice | null>(null);
+  const [sliceLoading, setSliceLoading] = React.useState(false);
 
   // Binary Forensics state
   const [artifacts, setArtifacts] = React.useState<BinArtifact[]>([]);
@@ -103,11 +146,24 @@ export default function AppSecAnalysisPage() {
   const [searchQuery, setSearchQuery] = React.useState("");
   const [searchResults, setSearchResults] = React.useState<IntelChunk[]>([]);
   const [iocSourceId, setIocSourceId] = React.useState("");
+  const [citeText, setCiteText] = React.useState("");
+  const [citeAudit, setCiteAudit] = React.useState<IntelCitationAudit | null>(null);
+  const [tlTitle, setTlTitle] = React.useState("");
+  const [tlEvents, setTlEvents] = React.useState<IntelTimelineEvent[]>([
+    { timestamp: new Date().toISOString().slice(0, 10), summary: "", citations: [] },
+  ]);
+
+  // Compliance & SBOM state
+  const [posture, setPosture] = React.useState<CompliancePostureReport | null>(null);
+  const [sboms, setSboms] = React.useState<SBOMRecord[]>([]);
+  const [sbomRepo, setSbomRepo] = React.useState("");
+  const [sbomName, setSbomName] = React.useState("");
+  const [sbomRaw, setSbomRaw] = React.useState("");
 
   const loadAll = React.useCallback(async () => {
     setLoading(true);
     try {
-      const [an, sc, is, bin, pt, dc, tl, src] = await Promise.all([
+      const [an, sc, is, bin, pt, dc, tl, src, pos, sb] = await Promise.all([
         api.analysisAnalyzers().catch(() => []),
         api.analysisSASTScans().catch(() => []),
         api.analysisSASTIssues({ limit: 100 }).catch(() => []),
@@ -116,25 +172,35 @@ export default function AppSecAnalysisPage() {
         api.analysisIntelDocuments().catch(() => []),
         api.analysisIntelTimelines().catch(() => []),
         api.securitySources().catch(() => []),
+        api.analysisCompliancePosture().catch(() => null),
+        api.analysisSBOMs().catch(() => []),
       ]);
       setAnalyzers(an);
       setScans(sc);
       setIssues(is);
       setArtifacts(bin);
-      if (bin.length > 0 && !selectedArtifact) setSelectedArtifact(bin[0]);
+      setSelectedArtifact((prev) => prev ?? (bin.length > 0 ? bin[0] : null));
       setPatches(pt);
       setDocs(dc);
       setTimelines(tl);
       setSources(src);
-      if (src.length > 0 && !iocSourceId) setIocSourceId(String(src[0].id));
+      setIocSourceId((prev) => prev || (src.length > 0 ? String(src[0].id) : ""));
+      if (pos) setPosture(pos.report);
+      setSboms(sb);
     } finally {
       setLoading(false);
     }
-  }, [iocSourceId, selectedArtifact]);
+  }, []);
 
   React.useEffect(() => {
     void loadAll();
   }, [loadAll]);
+
+  const scanRootById = React.useMemo(() => {
+    const m = new Map<number, string>();
+    for (const s of scans) m.set(s.id, s.target_dir);
+    return m;
+  }, [scans]);
 
   // ---- SAST handlers ----
   async function handleRunScan() {
@@ -157,12 +223,39 @@ export default function AppSecAnalysisPage() {
       return;
     }
     try {
-      const res = await api.analysisImportSARIF({ sarif: sarifText, tool_name: sarifTool });
+      const res = await api.analysisImportSARIF({ sarif: sarifText, tool_name: sarifTool, target_dir: scanTarget.trim() });
       toast.success(`Imported SARIF scan #${res.scan.id} (${res.issues.length} issues)`);
       setSarifText("");
       await loadAll();
     } catch (e) {
       toast.error((e as Error).message);
+    }
+  }
+
+  async function handleSliceIssue(iss: SASTIssue) {
+    const root = scanRootById.get(iss.scan_id) || scanTarget.trim();
+    if (!root) {
+      toast.error("Set the repository directory in Run Local Static Scan so the code slicer knows the repo root.");
+      return;
+    }
+    setSliceOpen(true);
+    setSliceLoading(true);
+    setSliceData(null);
+    try {
+      const data = await api.analysisSliceCode({
+        repo_root: root,
+        file_path: iss.file_path,
+        focus_line: iss.start_line || 1,
+        before_lines: 18,
+        after_lines: 18,
+        include_callers: true,
+      });
+      setSliceData(data);
+    } catch (e) {
+      toast.error((e as Error).message);
+      setSliceOpen(false);
+    } finally {
+      setSliceLoading(false);
     }
   }
 
@@ -227,6 +320,16 @@ export default function AppSecAnalysisPage() {
   }
 
   // ---- Patch handlers ----
+  async function handleSelectPatch(p: PatchCandidate) {
+    setSelectedPatch(p);
+    try {
+      const runs = await api.analysisPatchRuns(p.id);
+      setPatchRuns(runs);
+    } catch {
+      setPatchRuns([]);
+    }
+  }
+
   async function handleCreatePatch() {
     if (!patchTitle.trim() || !patchRepo.trim() || !patchDiff.trim()) {
       toast.error("Title, repo directory, and unified diff are required");
@@ -243,6 +346,7 @@ export default function AppSecAnalysisPage() {
       });
       toast.success(`Patch candidate #${cand.id} created`);
       setSelectedPatch(cand);
+      setPatchRuns([]);
       setPatchTitle("");
       setPatchDiff("");
       await loadAll();
@@ -312,6 +416,33 @@ export default function AppSecAnalysisPage() {
     }
   }
 
+  async function handleVerifyCitations() {
+    if (!citeText.trim()) return;
+    try {
+      const res = await api.analysisVerifyCitations(citeText);
+      setCiteAudit(res);
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  }
+
+  async function handleSaveTimeline() {
+    const validEvents = tlEvents.filter((ev) => ev.timestamp.trim() && ev.summary.trim());
+    if (!tlTitle.trim() || validEvents.length === 0) {
+      toast.error("Timeline title and at least one event (timestamp + summary) are required");
+      return;
+    }
+    try {
+      await api.analysisCreateIntelTimeline({ title: tlTitle.trim(), events: validEvents });
+      toast.success("Timeline saved");
+      setTlTitle("");
+      setTlEvents([{ timestamp: new Date().toISOString().slice(0, 10), summary: "", citations: [] }]);
+      await loadAll();
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  }
+
   async function handleExtractIOCs(docId: number) {
     const sid = Number(iocSourceId);
     if (!sid) {
@@ -326,6 +457,36 @@ export default function AppSecAnalysisPage() {
     }
   }
 
+  // ---- Compliance & SBOM handlers ----
+  async function handleGenerateSBOM() {
+    if (!sbomRepo.trim()) {
+      toast.error("Enter a repository directory for CycloneDX SBOM generation");
+      return;
+    }
+    try {
+      const rec = await api.analysisGenerateSBOM({ repo_dir: sbomRepo.trim(), project_name: sbomName.trim() });
+      toast.success(`Generated CycloneDX 1.5 SBOM (${rec.component_count} components)`);
+      await loadAll();
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  }
+
+  async function handleImportSBOM() {
+    if (!sbomRaw.trim()) {
+      toast.error("Paste CycloneDX JSON first");
+      return;
+    }
+    try {
+      const rec = await api.analysisImportSBOM(sbomRaw);
+      toast.success(`Imported CycloneDX SBOM (${rec.component_count} components)`);
+      setSbomRaw("");
+      await loadAll();
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  }
+
   const filteredIssues = sevFilter === "all" ? issues : issues.filter((i) => i.severity === sevFilter);
 
   return (
@@ -334,30 +495,31 @@ export default function AppSecAnalysisPage() {
         <div>
           <h1 className="flex items-center gap-2 font-semibold text-2xl tracking-tight">
             <ShieldCheckIcon className="size-6 text-primary" />
-            Enterprise AppSec Analysis Workbench
+            {t("title")}
           </h1>
-          <p className="text-muted-foreground text-sm">
-            SAST &amp; CWE triage, defensive binary hardening &amp; forensics, isolated patch regression verification, and citation-grounded threat-intel QA.
-          </p>
+          <p className="text-muted-foreground text-sm">{t("subtitle")}</p>
         </div>
         <Button variant="outline" size="sm" onClick={() => void loadAll()} disabled={loading}>
-          <RefreshCwIcon className={`size-4 ${loading ? "animate-spin" : ""}`} /> Refresh
+          <RefreshCwIcon className={`size-4 ${loading ? "animate-spin" : ""}`} /> {t("refresh")}
         </Button>
       </div>
 
       <Tabs value={tab} onValueChange={setTab} className="w-full">
-        <TabsList className="grid w-full grid-cols-4">
+        <TabsList className="grid w-full grid-cols-5">
           <TabsTrigger value="sast" className="gap-1.5">
-            <FileCode2Icon className="size-4" /> SAST &amp; CWE ({issues.length})
+            <FileCode2Icon className="size-4" /> {t("tabs.sast")} ({issues.length})
           </TabsTrigger>
           <TabsTrigger value="binary" className="gap-1.5">
-            <FileSearch2Icon className="size-4" /> Binary Forensics ({artifacts.length})
+            <FileSearch2Icon className="size-4" /> {t("tabs.binary")} ({artifacts.length})
           </TabsTrigger>
           <TabsTrigger value="patches" className="gap-1.5">
-            <GitPullRequestIcon className="size-4" /> Patch &amp; Regression ({patches.length})
+            <GitPullRequestIcon className="size-4" /> {t("tabs.patches")} ({patches.length})
           </TabsTrigger>
           <TabsTrigger value="intel" className="gap-1.5">
-            <SearchIcon className="size-4" /> Threat-Intel QA ({docs.length})
+            <SearchIcon className="size-4" /> {t("tabs.intel")} ({docs.length})
+          </TabsTrigger>
+          <TabsTrigger value="compliance" className="gap-1.5">
+            <ClipboardCheckIcon className="size-4" /> {t("tabs.compliance")}
           </TabsTrigger>
         </TabsList>
 
@@ -365,8 +527,8 @@ export default function AppSecAnalysisPage() {
         <TabsContent value="sast" className="mt-4 space-y-4">
           <Card>
             <CardHeader className="pb-3">
-              <CardTitle className="text-base">Installed Analyzers</CardTitle>
-              <CardDescription>Auto-probed on PATH. Install the full enterprise suite via Dockerfile.analysis.</CardDescription>
+              <CardTitle className="text-base">{t("sast.analyzersTitle")}</CardTitle>
+              <CardDescription>{t("sast.analyzersDesc")}</CardDescription>
             </CardHeader>
             <CardContent className="flex flex-wrap gap-2">
               {analyzers.map((a) => (
@@ -380,8 +542,8 @@ export default function AppSecAnalysisPage() {
           <div className="grid gap-4 lg:grid-cols-2">
             <Card>
               <CardHeader className="pb-3">
-                <CardTitle className="text-base">Run Local Static Scan</CardTitle>
-                <CardDescription>Executes applicable analyzers in sandboxed read-only mode and stores CWE-normalized issues.</CardDescription>
+                <CardTitle className="text-base">{t("sast.scanTitle")}</CardTitle>
+                <CardDescription>{t("sast.scanDesc")}</CardDescription>
               </CardHeader>
               <CardContent className="flex gap-2">
                 <Input
@@ -397,8 +559,8 @@ export default function AppSecAnalysisPage() {
 
             <Card>
               <CardHeader className="pb-3">
-                <CardTitle className="text-base">Import SARIF 2.1.0</CardTitle>
-                <CardDescription>Ingest Semgrep, CodeQL, gosec, Bandit, or Trivy SARIF with data-flow traces &amp; prompt-injection screening.</CardDescription>
+                <CardTitle className="text-base">{t("sast.sarifTitle")}</CardTitle>
+                <CardDescription>{t("sast.sarifDesc")}</CardDescription>
               </CardHeader>
               <CardContent className="space-y-2">
                 <div className="flex gap-2">
@@ -421,7 +583,9 @@ export default function AppSecAnalysisPage() {
           <Card>
             <CardHeader className="flex flex-row items-center justify-between pb-3">
               <div>
-                <CardTitle className="text-base">Normalized SAST Issues ({filteredIssues.length})</CardTitle>
+                <CardTitle className="text-base">
+                  {t("sast.issuesTitle")} ({filteredIssues.length})
+                </CardTitle>
                 <CardDescription>{scans.length} scans recorded</CardDescription>
               </div>
               <Select value={sevFilter} onValueChange={setSevFilter}>
@@ -470,6 +634,9 @@ export default function AppSecAnalysisPage() {
                         <Pill text={iss.triage_status} />
                       </TableCell>
                       <TableCell className="space-x-1 text-right">
+                        <Button size="sm" variant="ghost" onClick={() => void handleSliceIssue(iss)}>
+                          <Code2Icon className="size-3.5" /> {t("sast.sliceBtn")}
+                        </Button>
                         <Button size="sm" variant="outline" onClick={() => void handleTriage(iss.id, "false_positive")}>
                           FP
                         </Button>
@@ -501,10 +668,8 @@ export default function AppSecAnalysisPage() {
         <TabsContent value="binary" className="mt-4 space-y-4">
           <Card>
             <CardHeader className="pb-3">
-              <CardTitle className="text-base">Static Binary Hardening &amp; Forensics Audit</CardTitle>
-              <CardDescription>
-                Read-only ELF, PE, and Mach-O inspection (never executes the binary). Checks PIE/ASLR, NX/DEP, RELRO, Canary, CFG, code-signing, section entropy, and IOC strings.
-              </CardDescription>
+              <CardTitle className="text-base">{t("binary.title")}</CardTitle>
+              <CardDescription>{t("binary.desc")}</CardDescription>
             </CardHeader>
             <CardContent className="flex flex-wrap gap-2">
               <Input
@@ -577,17 +742,40 @@ export default function AppSecAnalysisPage() {
                           </div>
                           <Pill
                             text={c.status}
-                            cls={
-                              c.status === "pass"
-                                ? GRADE_STYLE.A
-                                : c.status === "partial"
-                                  ? GRADE_STYLE.C
-                                  : GRADE_STYLE.F
-                            }
+                            cls={c.status === "pass" ? GRADE_STYLE.A : c.status === "partial" ? GRADE_STYLE.C : GRADE_STYLE.F}
                           />
                         </div>
                       ))}
                     </div>
+                    {(selectedArtifact.report?.sections?.length ?? 0) > 0 && (
+                      <div className="space-y-2">
+                        <div className="font-medium text-sm">{t("binary.sectionsHeading")}</div>
+                        <div className="max-h-56 overflow-auto rounded-md border">
+                          <Table>
+                            <TableHeader>
+                              <TableRow>
+                                <TableHead>Section</TableHead>
+                                <TableHead>Perms</TableHead>
+                                <TableHead>Size</TableHead>
+                                <TableHead>Entropy</TableHead>
+                              </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                              {selectedArtifact.report.sections.slice(0, 40).map((sec, idx) => (
+                                <TableRow key={`${sec.name}-${idx}`}>
+                                  <TableCell className="font-mono text-xs">{sec.name}</TableCell>
+                                  <TableCell className="font-mono text-xs">{sec.permissions}</TableCell>
+                                  <TableCell className="font-mono text-xs">{sec.size.toLocaleString()}</TableCell>
+                                  <TableCell>
+                                    <Pill text={String(sec.entropy)} cls={sec.high_entropy ? GRADE_STYLE.F : GRADE_STYLE.A} />
+                                  </TableCell>
+                                </TableRow>
+                              ))}
+                            </TableBody>
+                          </Table>
+                        </div>
+                      </div>
+                    )}
                   </>
                 ) : (
                   <p className="py-10 text-center text-muted-foreground text-sm">Upload or inspect a binary to view hardening posture and section entropy.</p>
@@ -601,10 +789,8 @@ export default function AppSecAnalysisPage() {
         <TabsContent value="patches" className="mt-4 space-y-4">
           <Card>
             <CardHeader className="pb-3">
-              <CardTitle className="text-base">Propose Security Patch Candidate</CardTitle>
-              <CardDescription>
-                Unified diffs are validated for path safety, tested inside an isolated git worktree (live repo untouched), and require RBAC approver sign-off.
-              </CardDescription>
+              <CardTitle className="text-base">{t("patches.proposeTitle")}</CardTitle>
+              <CardDescription>{t("patches.proposeDesc")}</CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
               <div className="grid gap-2 sm:grid-cols-3">
@@ -628,7 +814,7 @@ export default function AppSecAnalysisPage() {
             <CardHeader className="pb-2">
               <CardTitle className="text-base">Patch Candidates &amp; Regression Status</CardTitle>
             </CardHeader>
-            <CardContent className="space-y-3">
+            <CardContent className="space-y-4">
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -655,6 +841,9 @@ export default function AppSecAnalysisPage() {
                         {p.regression_free && <Pill text="regression-free" cls={GRADE_STYLE.B} />}
                       </TableCell>
                       <TableCell className="space-x-1 text-right">
+                        <Button size="sm" variant="ghost" onClick={() => void handleSelectPatch(p)}>
+                          {t("patches.inspectBtn")}
+                        </Button>
                         <Button size="sm" variant="outline" onClick={() => void handleVerifyPatch(p.id)}>
                           <PlayIcon className="size-3.5" /> Verify
                         </Button>
@@ -676,12 +865,34 @@ export default function AppSecAnalysisPage() {
                   )}
                 </TableBody>
               </Table>
-              {selectedPatch && patchRuns.length > 0 && (
-                <div className="rounded-md border p-3">
-                  <div className="mb-2 font-medium text-xs">Latest Verification Output (Patch #{selectedPatch.id})</div>
-                  <pre className="max-h-48 overflow-auto rounded bg-muted p-2 font-mono text-xs">
-                    {patchRuns[0].test_output || patchRuns[0].apply_output || patchRuns[0].error || "(no output)"}
-                  </pre>
+
+              {selectedPatch && (
+                <div className="space-y-3 rounded-lg border p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="font-medium text-sm">
+                      {t("patches.diffTitle")} — #{selectedPatch.id} {selectedPatch.title}
+                    </div>
+                    <div className="font-mono text-muted-foreground text-xs">{selectedPatch.repo_dir}</div>
+                  </div>
+                  <UnifiedDiffViewer diff={selectedPatch.unified_diff} />
+                  {patchRuns.length > 0 && (
+                    <div className="space-y-2">
+                      <div className="font-medium text-xs">Verification Runs ({patchRuns.length})</div>
+                      {patchRuns.map((r) => (
+                        <div key={r.id} className="rounded border p-2 text-xs">
+                          <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-mono">
+                              Attempt #{r.attempt_number} · {r.workspace_mode} · {r.duration_ms}ms
+                            </span>
+                            <Pill text={r.tests_passed ? "PASSED" : "FAILED"} cls={r.tests_passed ? GRADE_STYLE.A : GRADE_STYLE.F} />
+                          </div>
+                          <pre className="max-h-36 overflow-auto rounded bg-muted p-2 font-mono text-[11px]">
+                            {r.test_output || r.apply_output || r.error || "(no output)"}
+                          </pre>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
             </CardContent>
@@ -693,7 +904,7 @@ export default function AppSecAnalysisPage() {
           <div className="grid gap-4 lg:grid-cols-2">
             <Card>
               <CardHeader className="pb-3">
-                <CardTitle className="text-base">Ingest Long-Form Threat Advisory</CardTitle>
+                <CardTitle className="text-base">{t("intel.ingestTitle")}</CardTitle>
                 <CardDescription>Chunks documents with overlap, builds PostgreSQL full-text indexes, screens prompt-injection taint, and extracts IOCs/CVEs/ATT&amp;CK IDs.</CardDescription>
               </CardHeader>
               <CardContent className="space-y-2">
@@ -724,7 +935,7 @@ export default function AppSecAnalysisPage() {
 
             <Card>
               <CardHeader className="pb-3">
-                <CardTitle className="text-base">Citation-Grounded Multi-Hop Search</CardTitle>
+                <CardTitle className="text-base">{t("intel.searchTitle")}</CardTitle>
                 <CardDescription>Full-text search across all indexed advisories returning exact [doc:X#chunk:Y] citations.</CardDescription>
               </CardHeader>
               <CardContent className="space-y-3">
@@ -752,6 +963,98 @@ export default function AppSecAnalysisPage() {
                   {searchResults.length === 0 && (
                     <p className="py-8 text-center text-muted-foreground text-xs">Run a query to inspect source-linked chunks.</p>
                   )}
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+
+          <div className="grid gap-4 lg:grid-cols-2">
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base">{t("intel.auditTitle")}</CardTitle>
+                <CardDescription>{t("intel.auditDesc")}</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-2">
+                <Textarea
+                  rows={3}
+                  placeholder="Initial access exploited CVE-2026-44102 [doc:1#chunk:1] followed by persistence [doc:1#chunk:2]."
+                  value={citeText}
+                  onChange={(e) => setCiteText(e.target.value)}
+                />
+                <div className="flex items-center gap-2">
+                  <Button size="sm" onClick={() => void handleVerifyCitations()}>
+                    Verify Citations
+                  </Button>
+                  {citeAudit && (
+                    <Pill
+                      text={
+                        citeAudit.grounded
+                          ? `Grounded (${citeAudit.valid.length} valid)`
+                          : `Ungrounded (${citeAudit.invalid.length} invalid / ${citeAudit.valid.length} valid)`
+                      }
+                      cls={citeAudit.grounded ? GRADE_STYLE.A : GRADE_STYLE.F}
+                    />
+                  )}
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base">{t("intel.timelineTitle")}</CardTitle>
+                <CardDescription>{t("intel.timelineDesc")}</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-2">
+                <Input placeholder="Timeline title" value={tlTitle} onChange={(e) => setTlTitle(e.target.value)} />
+                {tlEvents.map((ev, idx) => (
+                  <div key={idx} className="grid gap-1.5 sm:grid-cols-4">
+                    <Input
+                      placeholder="YYYY-MM-DD"
+                      value={ev.timestamp}
+                      onChange={(e) => {
+                        const copy = [...tlEvents];
+                        copy[idx] = { ...copy[idx], timestamp: e.target.value };
+                        setTlEvents(copy);
+                      }}
+                    />
+                    <Input
+                      className="sm:col-span-2"
+                      placeholder="Event summary"
+                      value={ev.summary}
+                      onChange={(e) => {
+                        const copy = [...tlEvents];
+                        copy[idx] = { ...copy[idx], summary: e.target.value };
+                        setTlEvents(copy);
+                      }}
+                    />
+                    <Input
+                      placeholder="[doc:1#chunk:1]"
+                      value={ev.citations.join(", ")}
+                      onChange={(e) => {
+                        const copy = [...tlEvents];
+                        copy[idx] = {
+                          ...copy[idx],
+                          citations: e.target.value
+                            .split(",")
+                            .map((s) => s.trim())
+                            .filter(Boolean),
+                        };
+                        setTlEvents(copy);
+                      }}
+                    />
+                  </div>
+                ))}
+                <div className="flex gap-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setTlEvents([...tlEvents, { timestamp: new Date().toISOString().slice(0, 10), summary: "", citations: [] }])}
+                  >
+                    <PlusIcon className="size-3.5" /> Add Event
+                  </Button>
+                  <Button size="sm" onClick={() => void handleSaveTimeline()}>
+                    Save Timeline
+                  </Button>
                 </div>
               </CardContent>
             </Card>
@@ -822,7 +1125,202 @@ export default function AppSecAnalysisPage() {
             </CardContent>
           </Card>
         </TabsContent>
+
+        {/* 5. Compliance & CycloneDX SBOM */}
+        <TabsContent value="compliance" className="mt-4 space-y-4">
+          <Card>
+            <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 pb-3">
+              <div>
+                <CardTitle className="text-base">{t("compliance.postureTitle")}</CardTitle>
+                <CardDescription>
+                  {posture ? `SHA-256 Digest: ${posture.report_sha256.slice(0, 24)}…` : "Live executive posture across SAST, binary hardening, patches, and SBOM."}
+                </CardDescription>
+              </div>
+              <Button asChild size="sm" variant="outline">
+                <a href={api.analysisComplianceMarkdownUrl()} download="artex-appsec-posture.md">
+                  <DownloadIcon className="size-4" /> {t("compliance.downloadMd")}
+                </a>
+              </Button>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {posture ? (
+                <>
+                  <div className="grid gap-3 sm:grid-cols-4">
+                    <div className="rounded-lg border p-3">
+                      <div className="text-muted-foreground text-xs">Overall Posture</div>
+                      <div className="mt-1 flex items-center gap-2 font-bold text-2xl">
+                        {posture.overall_score}/100 <Pill text={`Grade ${posture.grade}`} cls={GRADE_STYLE[posture.grade]} />
+                      </div>
+                    </div>
+                    <div className="rounded-lg border p-3">
+                      <div className="text-muted-foreground text-xs">Release Gate</div>
+                      <div className="mt-1">
+                        <Pill text={posture.gate.verdict.toUpperCase()} cls={GATE_STYLE[posture.gate.verdict]} />
+                      </div>
+                      <div className="mt-1 text-muted-foreground text-xs">{posture.gate.reasons[0]}</div>
+                    </div>
+                    <div className="rounded-lg border p-3">
+                      <div className="text-muted-foreground text-xs">Active SAST Issues</div>
+                      <div className="mt-1 font-bold text-2xl">{posture.active_issues}</div>
+                      <div className="text-muted-foreground text-xs">
+                        {posture.by_severity.critical ?? 0} crit · {posture.by_severity.high ?? 0} high
+                      </div>
+                    </div>
+                    <div className="rounded-lg border p-3">
+                      <div className="text-muted-foreground text-xs">Binary Hardening &amp; Patches</div>
+                      <div className="mt-1 font-bold text-2xl">{posture.average_hardening}/100</div>
+                      <div className="text-muted-foreground text-xs">
+                        {posture.patch_metrics.approved}/{posture.patch_metrics.total} patches approved
+                      </div>
+                    </div>
+                  </div>
+
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>ASVS Chapter</TableHead>
+                        <TableHead>Control Area</TableHead>
+                        <TableHead>Status</TableHead>
+                        <TableHead>Issues</TableHead>
+                        <TableHead>CWEs</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {posture.asvs_chapters.map((ch) => (
+                        <TableRow key={ch.chapter_id}>
+                          <TableCell className="font-mono font-medium text-xs">{ch.chapter_id}</TableCell>
+                          <TableCell className="text-sm">{ch.title}</TableCell>
+                          <TableCell>
+                            <Pill text={ch.status.toUpperCase()} cls={GATE_STYLE[ch.status]} />
+                          </TableCell>
+                          <TableCell className="text-xs">
+                            {ch.issue_count} ({ch.high_plus} high+)
+                          </TableCell>
+                          <TableCell className="font-mono text-xs">{ch.cwes.join(", ") || "—"}</TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </>
+              ) : (
+                <p className="py-6 text-center text-muted-foreground text-sm">Loading compliance posture...</p>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="text-base">{t("compliance.sbomTitle")}</CardTitle>
+              <CardDescription>{t("compliance.sbomDesc")}</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="grid gap-3 lg:grid-cols-2">
+                <div className="space-y-2 rounded-md border p-3">
+                  <div className="font-medium text-sm">Generate from Repository</div>
+                  <div className="flex gap-2">
+                    <Input placeholder="Repo directory" value={sbomRepo} onChange={(e) => setSbomRepo(e.target.value)} />
+                    <Input className="w-40" placeholder="Project name" value={sbomName} onChange={(e) => setSbomName(e.target.value)} />
+                    <Button onClick={() => void handleGenerateSBOM()}>Generate</Button>
+                  </div>
+                </div>
+                <div className="space-y-2 rounded-md border p-3">
+                  <div className="font-medium text-sm">Import CycloneDX JSON</div>
+                  <Textarea rows={2} className="font-mono text-xs" placeholder='{"bomFormat":"CycloneDX","specVersion":"1.5",...}' value={sbomRaw} onChange={(e) => setSbomRaw(e.target.value)} />
+                  <Button variant="secondary" size="sm" onClick={() => void handleImportSBOM()}>
+                    Import SBOM
+                  </Button>
+                </div>
+              </div>
+
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Project</TableHead>
+                    <TableHead>Format</TableHead>
+                    <TableHead>Components</TableHead>
+                    <TableHead>Ecosystems</TableHead>
+                    <TableHead>Vulnerabilities</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {sboms.map((s) => (
+                    <TableRow key={s.id}>
+                      <TableCell className="font-medium text-sm">{s.project_name}</TableCell>
+                      <TableCell className="font-mono text-xs">
+                        {s.bom_format} {s.spec_version} ({s.source_kind})
+                      </TableCell>
+                      <TableCell className="text-xs">{s.component_count}</TableCell>
+                      <TableCell className="font-mono text-xs">
+                        {Object.entries(s.summary?.by_ecosystem ?? {})
+                          .map(([k, v]) => `${k}:${v}`)
+                          .join(" · ") || "—"}
+                      </TableCell>
+                      <TableCell className="text-xs">{s.vulnerability_count}</TableCell>
+                    </TableRow>
+                  ))}
+                  {sboms.length === 0 && (
+                    <TableRow>
+                      <TableCell colSpan={5} className="py-6 text-center text-muted-foreground text-sm">
+                        No CycloneDX SBOMs recorded yet.
+                      </TableCell>
+                    </TableRow>
+                  )}
+                </TableBody>
+              </Table>
+            </CardContent>
+          </Card>
+        </TabsContent>
       </Tabs>
+
+      {/* Code Slice & Caller Modal */}
+      <Dialog open={sliceOpen} onOpenChange={setSliceOpen}>
+        <DialogContent className="max-w-3xl">
+          <DialogHeader>
+            <DialogTitle>{t("sast.sliceDialogTitle")}</DialogTitle>
+          </DialogHeader>
+          {sliceLoading ? (
+            <p className="py-6 text-center text-muted-foreground text-sm">Loading bounded source slice...</p>
+          ) : sliceData ? (
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-xs">
+                <span>
+                  {sliceData.file_path} (lines {sliceData.start_line}–{sliceData.end_line})
+                </span>
+                {sliceData.enclosing_function && <Badge variant="secondary">fn {sliceData.enclosing_function}</Badge>}
+                {sliceData.tainted && <Pill text={`TAINTED: ${sliceData.taint_reason}`} cls={GRADE_STYLE.F} />}
+              </div>
+              <div className="max-h-72 overflow-auto rounded-md border bg-zinc-950 p-2 font-mono text-xs text-zinc-200">
+                {sliceData.lines.map((l) => (
+                  <div
+                    key={l.number}
+                    className={`flex gap-3 whitespace-pre px-1.5 py-0.5 ${
+                      l.number === sliceData.focus_line ? "bg-amber-900/50 text-amber-200" : ""
+                    }`}
+                  >
+                    <span className="w-10 shrink-0 select-none text-right text-zinc-500">{l.number}</span>
+                    <span>{l.text}</span>
+                  </div>
+                ))}
+              </div>
+              {(sliceData.callers?.length ?? 0) > 0 && (
+                <div className="space-y-1.5">
+                  <div className="font-medium text-xs">{t("sast.callersHeading")}</div>
+                  <div className="max-h-36 space-y-1 overflow-auto rounded border p-2 font-mono text-xs">
+                    {sliceData.callers?.map((c, idx) => (
+                      <div key={idx} className="truncate">
+                        <span className="text-primary">
+                          {c.file_path}:{c.line}
+                        </span>{" "}
+                        — {c.text}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : null}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
