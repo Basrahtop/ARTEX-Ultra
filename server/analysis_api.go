@@ -43,6 +43,7 @@ func (s *Server) registerAnalysisRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/security/analysis/patches/{id}/runs", s.analysisListPatchRuns)
 	mux.HandleFunc("POST /api/v1/security/analysis/patches/{id}/approve", s.analysisApprovePatch)
 	mux.HandleFunc("POST /api/v1/security/analysis/patches/{id}/reject", s.analysisRejectPatch)
+	mux.HandleFunc("POST /api/v1/security/analysis/patches/{id}/apply-branch", s.analysisApplyPatchBranch)
 
 	// Long-Form Threat-Intel Multi-Hop QA & Timelines
 	mux.HandleFunc("GET /api/v1/security/analysis/intel/documents", s.analysisListIntelDocs)
@@ -484,6 +485,77 @@ func (s *Server) decidePatchHTTP(w http.ResponseWriter, r *http.Request, approve
 	}
 	s.auditAnalysisEvent(r, "patch", action, map[string]any{"candidate_id": id, "status": cand.Status})
 	writeJSON(w, 200, cand)
+}
+
+func buildPatchBranchName(cand *db.PatchCandidate, requested, modelLabel string) string {
+	if s := strings.TrimSpace(requested); s != "" {
+		return s
+	}
+	idStr := strconv.FormatInt(cand.ID, 10)
+	if m := strings.TrimSpace(modelLabel); m != "" {
+		return "artex/patch/" + patch.SanitizeBranchSlug(m) + "/patch-" + idStr
+	}
+	return "artex/patch/patch-" + idStr + "-" + patch.SanitizeBranchSlug(cand.Title)
+}
+
+func (s *Server) analysisApplyPatchBranch(w http.ResponseWriter, r *http.Request) {
+	pg := s.pg(w)
+	if pg == nil {
+		return
+	}
+	id, ok := pathInt(r, "id")
+	if !ok || id <= 0 {
+		writeErr(w, 400, "bad patch id")
+		return
+	}
+	cand, err := pg.GetPatchCandidate(id)
+	if errors.Is(err, db.ErrAnalysisNotFound) {
+		writeErr(w, 404, "patch candidate not found")
+		return
+	}
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	if cand.Status != "approved" {
+		writeErr(w, 409, "patch candidate must be approved before exporting to a Git branch")
+		return
+	}
+	var req struct {
+		BranchName    string `json:"branch_name"`
+		BaseRef       string `json:"base_ref"`
+		ModelLabel    string `json:"model_label"`
+		CommitMessage string `json:"commit_message"`
+	}
+	_ = decode(r, &req)
+	branchName := buildPatchBranchName(cand, req.BranchName, req.ModelLabel)
+	commitMsg := strings.TrimSpace(req.CommitMessage)
+	if commitMsg == "" {
+		commitMsg = "fix(security): " + cand.Title
+	}
+	res, err := patch.ApplyPatchToNewBranch(r.Context(), patch.ApplyBranchRequest{
+		RepoDir:       cand.RepoDir,
+		UnifiedDiff:   cand.UnifiedDiff,
+		BaseRef:       req.BaseRef,
+		BranchName:    branchName,
+		CommitMessage: commitMsg,
+	})
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	updated, err := pg.RecordPatchBranchExport(cand.ID, res)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	s.auditAnalysisEvent(r, "patch", "apply_branch", map[string]any{
+		"candidate_id": cand.ID,
+		"branch_name":  res.BranchName,
+		"base_ref":     res.BaseRef,
+		"commit_sha":   res.CommitSHA,
+	})
+	writeJSON(w, 200, map[string]any{"export": res, "candidate": updated})
 }
 
 // ---- Threat-Intel Multi-Hop QA & Timelines handlers ----

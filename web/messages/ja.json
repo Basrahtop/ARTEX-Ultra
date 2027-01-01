@@ -4224,7 +4224,10 @@
       "proposeTitle": "セキュリティパッチ候補の作成",
       "proposeDesc": "Unified Diff の安全性を検証し、隔離 git worktree で回帰テストを実施後、RBAC 承認を受けます。",
       "diffTitle": "Unified Diff と検証履歴",
-      "inspectBtn": "詳細"
+      "inspectBtn": "詳細",
+      "exportBranchBtn": "Export Branch",
+      "exportBranchTitle": "Export Approved Patch to New Branch",
+      "exportBranchDesc": "Creates a brand-new local Git branch from your chosen base ref in an isolated worktree without modifying main or the live working tree."
     },
     "intel": {
       "ingestTitle": "長文脅威アドバイザリの取り込み",

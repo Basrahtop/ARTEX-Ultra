@@ -26,6 +26,7 @@ func TestAnalysisSchemaDDLContainsAllTables(t *testing.T) {
 		"CREATE INDEX IF NOT EXISTS idx_intel_chunks_fts ON intel_chunks USING GIN (fts)",
 		"CREATE TABLE IF NOT EXISTS intel_timelines",
 		"CREATE TABLE IF NOT EXISTS compliance_sboms",
+		"ALTER TABLE patch_candidates ADD COLUMN IF NOT EXISTS applied_branch",
 		"ALTER TABLE findings ADD COLUMN IF NOT EXISTS advisory_id",
 	}
 	for _, needle := range required {
@@ -111,6 +112,14 @@ func TestAnalysisPersistenceEndToEnd(t *testing.T) {
 	approved, err := d.DecidePatchCandidate(cand.ID, true, "LGTM", "approver1")
 	if err != nil || approved.Status != "approved" || approved.ApprovedBy != "approver1" {
 		t.Fatalf("DecidePatchCandidate: err=%v cand=%+v", err, approved)
+	}
+	exported, err := d.RecordPatchBranchExport(cand.ID, &patch.ApplyBranchResult{
+		BranchName: "artex/patch/gemini-helium/patch-1",
+		BaseRef:    "main",
+		CommitSHA:  "abc123def456",
+	})
+	if err != nil || exported.AppliedBranch != "artex/patch/gemini-helium/patch-1" || exported.AppliedCommitSHA != "abc123def456" {
+		t.Fatalf("RecordPatchBranchExport: err=%v cand=%+v", err, exported)
 	}
 
 	// 4. Threat-intel document ingestion, PostgreSQL GIN FTS search, citation refs & timeline

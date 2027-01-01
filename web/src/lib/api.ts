@@ -101,6 +101,7 @@ import type {
   IntelTimeline,
   IntelTimelineEvent,
   LLMPreset,
+  PatchBranchExportResult,
   PatchCandidate,
   PatchRun,
   SASTAnalyzerInfo,
@@ -1596,6 +1597,14 @@ export const api = {
     get<{ runs: PatchRun[] }>(`/v1/security/analysis/patches/${id}/runs`).then((r) => arr(r.runs)),
   analysisDecidePatch: (id: number, approve: boolean, note = "") =>
     post<PatchCandidate>(`/v1/security/analysis/patches/${id}/${approve ? "approve" : "reject"}`, { note }),
+  analysisApplyPatchBranch: (
+    id: number,
+    body: { branch_name?: string; base_ref?: string; model_label?: string; commit_message?: string },
+  ) =>
+    post<{ export: PatchBranchExportResult; candidate: PatchCandidate }>(
+      `/v1/security/analysis/patches/${id}/apply-branch`,
+      body,
+    ),
 
   analysisIntelDocuments: (limit = 50) =>
     get<{ documents: IntelDocument[] }>(`/v1/security/analysis/intel/documents?limit=${limit}`).then((r) => arr(r.documents)),

@@ -7,21 +7,23 @@ import "net/http"
 // protocol, base URL, model ID, context/output limits, and per-role reasoning
 // recommendations — never credentials.
 type llmPreset struct {
-	ID              string            `json:"id"`
-	Name            string            `json:"name"`
-	Category        string            `json:"category"` // cloud | aggregator | local
-	Format          string            `json:"format"`   // openai | anthropic | openai-responses
-	BaseURL         string            `json:"base_url"`
-	Model           string            `json:"model"`
-	ContextWindowK  int               `json:"context_window_k"`
-	MaxTokens       int               `json:"max_tokens"`
-	MaxTokensField  string            `json:"max_tokens_field,omitempty"`
-	ThinkingType    string            `json:"thinking_type,omitempty"`
-	ReasoningEffort string            `json:"reasoning_effort,omitempty"`
-	Streaming       bool              `json:"streaming"`
-	DocsURL         string            `json:"docs_url,omitempty"`
-	Notes           string            `json:"notes,omitempty"`
-	RoleEfforts     map[string]string `json:"role_efforts,omitempty"`
+	ID                 string            `json:"id"`
+	Name               string            `json:"name"`
+	Category           string            `json:"category"` // cloud | aggregator | local
+	Format             string            `json:"format"`   // openai | anthropic | openai-responses
+	BaseURL            string            `json:"base_url"`
+	Model              string            `json:"model"`
+	ContextWindowK     int               `json:"context_window_k"`
+	MaxTokens          int               `json:"max_tokens"`
+	MaxTokensField     string            `json:"max_tokens_field,omitempty"`
+	ThinkingType       string            `json:"thinking_type,omitempty"`
+	ReasoningEffort    string            `json:"reasoning_effort,omitempty"`
+	Streaming          bool              `json:"streaming"`
+	InputCostPer1MUSD  float64           `json:"input_cost_per_1m_usd,omitempty"`
+	OutputCostPer1MUSD float64           `json:"output_cost_per_1m_usd,omitempty"`
+	DocsURL            string            `json:"docs_url,omitempty"`
+	Notes              string            `json:"notes,omitempty"`
+	RoleEfforts        map[string]string `json:"role_efforts,omitempty"`
 }
 
 func defaultRoleEfforts() map[string]string {
@@ -43,6 +45,57 @@ func defaultRoleEfforts() map[string]string {
 func llmPresetCatalog() []llmPreset {
 	efforts := defaultRoleEfforts()
 	return []llmPreset{
+		{
+			ID:                 "gemini-helium-official",
+			Name:               "Google Gemini Helium (Official Gemini API)",
+			Category:           "cloud",
+			Format:             "openai",
+			BaseURL:            "https://generativelanguage.googleapis.com/v1beta/openai",
+			Model:              "gemini-helium",
+			ContextWindowK:     1000,
+			MaxTokens:          65536,
+			ReasoningEffort:    "high",
+			Streaming:          true,
+			InputCostPer1MUSD:  1.50,
+			OutputCostPer1MUSD: 7.50,
+			DocsURL:            "https://aistudio.google.com/docs/models/gemini-helium",
+			Notes:              "Fast, cost-efficient Gemini model with a unified 1M-token window via Google's OpenAI-compatible Gemini API. Supports minimal/low/medium/high/xhigh reasoning effort; thinking tokens are billed as output.",
+			RoleEfforts:        efforts,
+		},
+		{
+			ID:                 "gemini-4-neon-official",
+			Name:               "Google Gemini 4 Neon (Official Gemini API)",
+			Category:           "cloud",
+			Format:             "openai",
+			BaseURL:            "https://generativelanguage.googleapis.com/v1beta/openai",
+			Model:              "gemini-4-neon",
+			ContextWindowK:     1000,
+			MaxTokens:          65536,
+			ReasoningEffort:    "high",
+			Streaming:          true,
+			InputCostPer1MUSD:  3.00,
+			OutputCostPer1MUSD: 15.00,
+			DocsURL:            "https://aistudio.google.com/docs/models/gemini-4-neon",
+			Notes:              "Deep-reasoning Gemini 4 model for repository-wide audits and root-cause patching via Google's OpenAI-compatible Gemini API (paid tier). Supports low/medium/high/xhigh reasoning effort (do not use minimal).",
+			RoleEfforts:        efforts,
+		},
+		{
+			ID:                 "gemini-4-carbon-official",
+			Name:               "Google Gemini 4 Carbon (Official Gemini API)",
+			Category:           "cloud",
+			Format:             "openai",
+			BaseURL:            "https://generativelanguage.googleapis.com/v1beta/openai",
+			Model:              "gemini-4-carbon",
+			ContextWindowK:     1000,
+			MaxTokens:          32768,
+			ReasoningEffort:    "medium",
+			Streaming:          true,
+			InputCostPer1MUSD:  4.00,
+			OutputCostPer1MUSD: 20.00,
+			DocsURL:            "https://aistudio.google.com/docs/models",
+			Notes:              "Long-horizon Gemini 4 verification model for deep security audits via Google's OpenAI-compatible Gemini API (paid tier). Supports low/medium/high reasoning effort.",
+			RoleEfforts:        efforts,
+		},
 		{
 			ID:              "deepseek-v4.1-flash-official",
 			Name:            "DeepSeek-V4.1-Flash-1214 (Official API)",
@@ -135,19 +188,19 @@ func llmPresetCatalog() []llmPreset {
 			RoleEfforts:     efforts,
 		},
 		{
-			ID:              "openai-enterprise",
-			Name:            "OpenAI (Official API)",
-			Category:        "cloud",
-			Format:          "openai",
-			BaseURL:         "https://api.openai.com/v1",
-			Model:           "gpt-4o",
-			ContextWindowK:  128,
-			MaxTokens:       16384,
-			MaxTokensField:  "max_completion_tokens",
-			Streaming:       true,
-			DocsURL:         "https://platform.openai.com/docs",
-			Notes:           "Caps max_tokens at 16,384 to avoid 400 errors on OpenAI-family endpoints.",
-			RoleEfforts:     efforts,
+			ID:             "openai-enterprise",
+			Name:           "OpenAI (Official API)",
+			Category:       "cloud",
+			Format:         "openai",
+			BaseURL:        "https://api.openai.com/v1",
+			Model:          "gpt-4o",
+			ContextWindowK: 128,
+			MaxTokens:      16384,
+			MaxTokensField: "max_completion_tokens",
+			Streaming:      true,
+			DocsURL:        "https://platform.openai.com/docs",
+			Notes:          "Caps max_tokens at 16,384 to avoid 400 errors on OpenAI-family endpoints.",
+			RoleEfforts:    efforts,
 		},
 	}
 }

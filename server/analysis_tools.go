@@ -33,6 +33,7 @@ func (s *Server) analysisTools() []actool.CoreTool {
 		// Defensive Patch & Regression Verification tools
 		s.toolPatchCreateCandidate(),
 		s.toolPatchVerifyCandidate(),
+		s.toolPatchApplyBranch(),
 		s.toolPatchListCandidates(),
 		s.toolPatchListRuns(),
 		// Threat-Intel Multi-Hop QA & Timeline tools
@@ -46,23 +47,24 @@ func (s *Server) analysisTools() []actool.CoreTool {
 
 func analysisToolBindings() map[string][]string {
 	return map[string][]string{
-		"sast_detect_analyzers":      {"sast_auditor", "auto"},
-		"sast_run_scan":              {"sast_auditor"},
-		"sast_list_issues":           {"sast_auditor", "patch_engineer"},
-		"sast_slice_code":            {"sast_auditor", "patch_engineer"},
-		"sast_record_triage":         {"sast_auditor"},
-		"sast_promote_finding":       {"sast_auditor"},
-		"bin_inspect_artifact":       {"binary_triage_analyst"},
-		"bin_list_artifacts":         {"binary_triage_analyst", "intel_analyst"},
-		"patch_create_candidate":     {"patch_engineer"},
-		"patch_verify_candidate":     {"patch_engineer"},
-		"patch_list_candidates":      {"patch_engineer", "auto"},
-		"patch_list_runs":            {"patch_engineer"},
-		"intel_ingest_document":      {"intel_analyst"},
-		"intel_search_chunks":        {"intel_analyst"},
-		"intel_read_chunk":           {"intel_analyst"},
+		"sast_detect_analyzers":       {"sast_auditor", "auto"},
+		"sast_run_scan":               {"sast_auditor"},
+		"sast_list_issues":            {"sast_auditor", "patch_engineer"},
+		"sast_slice_code":             {"sast_auditor", "patch_engineer"},
+		"sast_record_triage":          {"sast_auditor"},
+		"sast_promote_finding":        {"sast_auditor"},
+		"bin_inspect_artifact":        {"binary_triage_analyst"},
+		"bin_list_artifacts":          {"binary_triage_analyst", "intel_analyst"},
+		"patch_create_candidate":      {"patch_engineer"},
+		"patch_verify_candidate":      {"patch_engineer"},
+		"patch_apply_branch":          {"patch_engineer"},
+		"patch_list_candidates":       {"patch_engineer", "auto"},
+		"patch_list_runs":             {"patch_engineer"},
+		"intel_ingest_document":       {"intel_analyst"},
+		"intel_search_chunks":         {"intel_analyst"},
+		"intel_read_chunk":            {"intel_analyst"},
 		"intel_extract_to_quarantine": {"intel_analyst"},
-		"intel_save_timeline":        {"intel_analyst"},
+		"intel_save_timeline":         {"intel_analyst"},
 	}
 }
 
@@ -409,6 +411,60 @@ func (s *Server) toolPatchVerifyCandidate() actool.CoreTool {
 				return actool.Errorf(err.Error()), nil
 			}
 			return jsonResult(map[string]any{"run": run, "candidate": updated})
+		})
+}
+
+func (s *Server) toolPatchApplyBranch() actool.CoreTool {
+	return wrTool("patch_apply_branch",
+		"Export an approved security patch candidate onto a brand-new local Git branch using an isolated worktree without modifying main or the live working tree.",
+		objSchema(map[string]any{
+			"candidate_id":   map[string]any{"type": "integer", "description": "Approved patch candidate ID"},
+			"branch_name":    strParam("Optional new branch name (never main/master); auto-generated when omitted"),
+			"base_ref":       strParam("Optional base Git ref to branch from (default: HEAD)"),
+			"model_label":    strParam("Optional model label (e.g. gemini-helium or gemini-4-neon) included in auto-generated branch names"),
+			"commit_message": strParam("Optional English commit message"),
+		}, "candidate_id"),
+		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
+			if s.m == nil || s.m.pg == nil {
+				return actool.Errorf("database not initialized"), nil
+			}
+			var a struct {
+				CandidateID   int64  `json:"candidate_id"`
+				BranchName    string `json:"branch_name"`
+				BaseRef       string `json:"base_ref"`
+				ModelLabel    string `json:"model_label"`
+				CommitMessage string `json:"commit_message"`
+			}
+			if err := json.Unmarshal(in, &a); err != nil {
+				return actool.Errorf(err.Error()), nil
+			}
+			cand, err := s.m.pg.GetPatchCandidate(a.CandidateID)
+			if err != nil {
+				return actool.Errorf(err.Error()), nil
+			}
+			if cand.Status != "approved" {
+				return actool.Errorf("patch candidate must be approved before exporting to a Git branch (current status: " + cand.Status + ")"), nil
+			}
+			branchName := buildPatchBranchName(cand, a.BranchName, a.ModelLabel)
+			commitMsg := strings.TrimSpace(a.CommitMessage)
+			if commitMsg == "" {
+				commitMsg = "fix(security): " + cand.Title
+			}
+			res, err := patch.ApplyPatchToNewBranch(ctx, patch.ApplyBranchRequest{
+				RepoDir:       cand.RepoDir,
+				UnifiedDiff:   cand.UnifiedDiff,
+				BaseRef:       a.BaseRef,
+				BranchName:    branchName,
+				CommitMessage: commitMsg,
+			})
+			if err != nil {
+				return actool.Errorf(err.Error()), nil
+			}
+			updated, err := s.m.pg.RecordPatchBranchExport(cand.ID, res)
+			if err != nil {
+				return actool.Errorf(err.Error()), nil
+			}
+			return jsonResult(map[string]any{"export": res, "candidate": updated})
 		})
 }
 
