@@ -182,7 +182,8 @@
       "traffic": "流量",
       "workspace": "工作空间",
       "threat-intel": "情报中心",
-      "users": "用户与角色"
+      "users": "用户与角色",
+      "analysis": "安全分析"
     }
   },
   "usersPage": {
@@ -4190,5 +4191,54 @@
     "time": "时间",
     "empty": "暂无决策记录。",
     "saved": "运行策略已保存。"
+  },
+  "analysisPage": {
+    "title": "企业级应用安全分析工作台",
+    "subtitle": "SAST 与 CWE 分诊、防御性二进制加固与取证、隔离补丁回归验证、带引用溯源的情报问答，以及 OWASP ASVS / CycloneDX SBOM 合规评估。",
+    "refresh": "刷新",
+    "tabs": {
+      "sast": "SAST 与 CWE",
+      "binary": "二进制取证",
+      "patches": "补丁与回归",
+      "intel": "威胁情报问答",
+      "compliance": "合规与 SBOM"
+    },
+    "sast": {
+      "analyzersTitle": "已安装静态分析器",
+      "analyzersDesc": "自动探测 PATH 上的分析器；通过 Dockerfile.analysis 安装完整企业工具链。",
+      "scanTitle": "运行本地静态扫描",
+      "scanDesc": "在只读沙箱中运行适用分析器并保存归一化 CWE 缺陷。",
+      "sarifTitle": "导入 SARIF 2.1.0",
+      "sarifDesc": "导入 Semgrep、CodeQL、gosec、Bandit 或 Trivy 的 SARIF 报告并执行提示词注入检测。",
+      "issuesTitle": "归一化 SAST 缺陷",
+      "sliceBtn": "代码切片",
+      "sliceDialogTitle": "跨函数代码上下文与调用方",
+      "callersHeading": "跨文件调用引用"
+    },
+    "binary": {
+      "title": "静态二进制加固与取证审计",
+      "desc": "只读分析 ELF、PE、Mach-O 制品（绝不执行二进制），检查 PIE/ASLR、NX/DEP、RELRO、Canary、CFG、代码签名、节区熵值与字符串 IOC。",
+      "sectionsHeading": "节区熵值表"
+    },
+    "patches": {
+      "proposeTitle": "提交安全补丁候选",
+      "proposeDesc": "校验统一补丁路径安全，在隔离 git worktree 中验证回归测试（不修改主仓库），并由 RBAC 审批人签核。",
+      "diffTitle": "统一差异视图与验证历史",
+      "inspectBtn": "查看详情"
+    },
+    "intel": {
+      "ingestTitle": "导入长文本威胁情报报告",
+      "searchTitle": "带引用的多跳全文检索",
+      "auditTitle": "引用溯源核验器",
+      "auditDesc": "粘贴分析总结，核验其中每条 [doc:X#chunk:Y] 引用是否真实存在于已索引分块中。",
+      "timelineTitle": "事件时间线构建器",
+      "timelineDesc": "构建并持久化带来源引用的安全事件时间线。"
+    },
+    "compliance": {
+      "postureTitle": "OWASP ASVS v4.0.3 与 CWE Top 25 态势",
+      "downloadMd": "导出 Markdown 审计报告",
+      "sbomTitle": "CycloneDX 1.5 SBOM 生成与导入",
+      "sbomDesc": "从 go.mod、package.json、requirements.txt、Cargo.toml 生成标准 CycloneDX 1.5 SBOM，或导入外部 SBOM。"
+    }
   }
 }

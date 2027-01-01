@@ -28,7 +28,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/lib/api";
-import type { LLMPoolMember, LLMPoolStatus, LLMProfile, LLMRetryOverride, LocalGateway } from "@/lib/types";
+import type { LLMPoolMember, LLMPoolStatus, LLMPreset, LLMProfile, LLMRetryOverride, LocalGateway } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 import { ProfileRetryFields, RetryPolicyPanel, ZERO_OVERRIDE } from "./_components/retry";
@@ -285,6 +285,7 @@ function ProfileSheet({
   const [modelsOpen, setModelsOpen] = React.useState(false);
   const [gateways, setGateways] = React.useState<LocalGateway[]>([]);
   const [gatewaysLoading, setGatewaysLoading] = React.useState(false);
+  const [presets, setPresets] = React.useState<LLMPreset[]>([]);
   const magpieMode =
     format === "openai" &&
     (baseUrl.toLowerCase().includes("usemagpie") ||
@@ -348,6 +349,20 @@ function ProfileSheet({
       .catch((e) => toast.error(t("profile.gateway.loadFailed", { msg: (e as Error).message })))
       .finally(() => setGatewaysLoading(false));
   }, [open, isNew, gateways.length, gatewaysLoading, t]);
+
+  React.useEffect(() => {
+    if (!open || !isNew || presets.length > 0) return;
+    let alive = true;
+    api
+      .llmPresets()
+      .then((list) => {
+        if (alive) setPresets(list);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [open, isNew, presets.length]);
 
   const profileId = profile ? Number(profile.id) : undefined;
 
@@ -468,6 +483,42 @@ function ProfileSheet({
         </SheetHeader>
 
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-4">
+          {isNew && presets.length > 0 && (
+            <div className="grid gap-2 rounded-lg border p-3">
+              <div className="grid gap-0.5">
+                <Label className="text-sm">Recommended Model Presets</Label>
+                <p className="text-muted-foreground text-xs">
+                  One-click profiles for DeepSeek-V4.1-Flash-1214 (Official API, OpenRouter, self-hosted vLLM/LiteLLM/llama.cpp) and enterprise endpoints.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {presets.map((p) => (
+                  <Button
+                    key={p.id}
+                    type="button"
+                    size="sm"
+                    variant={p.id === "deepseek-v4.1-flash-official" ? "default" : "outline"}
+                    title={p.notes || p.base_url}
+                    onClick={() => {
+                      setName(p.name);
+                      setFormat(p.format);
+                      setBaseUrl(p.base_url);
+                      setModel(p.model);
+                      setCw(String(p.context_window_k));
+                      setMaxTokens(String(p.max_tokens));
+                      setMaxTokensField(fromStore(p.max_tokens_field));
+                      setThinkingType(fromStore(p.thinking_type));
+                      setEffort(fromStore(p.reasoning_effort));
+                      setStreaming(p.streaming);
+                      toast.success(`Applied preset: ${p.name}`);
+                    }}
+                  >
+                    {p.name}
+                  </Button>
+                ))}
+              </div>
+            </div>
+          )}
           {isNew && (
             <div className="grid gap-2 rounded-lg border border-dashed p-3">
               <div className="flex items-center justify-between gap-2">

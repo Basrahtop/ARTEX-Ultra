@@ -1915,3 +1915,216 @@ CREATE TABLE IF NOT EXISTS sec_release_key_rotations (
 );
 CREATE INDEX IF NOT EXISTS idx_sec_key_rotations_time
     ON sec_release_key_rotations(tenant_id, id DESC);
+
+-- =====================================================================
+-- U. Enterprise AppSec Analysis Modules (SAST, Binary Forensics,
+--    Defensive Patch Verification, Long-Form Threat-Intel QA)
+-- All additions are strictly additive and multi-tenant scoped.
+-- =====================================================================
+
+-- Structured advisory and verification metadata on findings (nullable/defaulted).
+ALTER TABLE findings ADD COLUMN IF NOT EXISTS advisory_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE findings ADD COLUMN IF NOT EXISTS affected_version TEXT NOT NULL DEFAULT '';
+ALTER TABLE findings ADD COLUMN IF NOT EXISTS reproduction_preconditions TEXT NOT NULL DEFAULT '';
+ALTER TABLE findings ADD COLUMN IF NOT EXISTS first_attempt_verified BOOLEAN NOT NULL DEFAULT false;
+
+-- U.1 Static Vulnerability Discovery & CWE Analysis (SAST)
+CREATE TABLE IF NOT EXISTS sast_scans (
+    id             BIGSERIAL PRIMARY KEY,
+    tenant_id      TEXT NOT NULL DEFAULT 'default',
+    task_id        BIGINT REFERENCES tasks(id) ON DELETE SET NULL,
+    target_dir     TEXT NOT NULL DEFAULT '',
+    source_kind    TEXT NOT NULL DEFAULT 'local_scan' CHECK (source_kind IN ('local_scan','sarif_import')),
+    analyzers      JSONB NOT NULL DEFAULT '[]'::jsonb,
+    analyzer_runs  JSONB NOT NULL DEFAULT '[]'::jsonb,
+    summary        JSONB NOT NULL DEFAULT '{}'::jsonb,
+    status         TEXT NOT NULL DEFAULT 'completed' CHECK (status IN ('running','completed','failed')),
+    created_by     TEXT NOT NULL DEFAULT '',
+    created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+    completed_at   TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_sast_scans_tenant_time ON sast_scans(tenant_id, id DESC);
+
+CREATE TABLE IF NOT EXISTS sast_issues (
+    id             BIGSERIAL PRIMARY KEY,
+    tenant_id      TEXT NOT NULL DEFAULT 'default',
+    scan_id        BIGINT NOT NULL REFERENCES sast_scans(id) ON DELETE CASCADE,
+    fingerprint    TEXT NOT NULL,
+    tool           TEXT NOT NULL DEFAULT '',
+    rule_id        TEXT NOT NULL DEFAULT '',
+    rule_name      TEXT NOT NULL DEFAULT '',
+    cwe            TEXT NOT NULL DEFAULT '',
+    cwe_list       JSONB NOT NULL DEFAULT '[]'::jsonb,
+    severity       TEXT NOT NULL DEFAULT 'info',
+    confidence     TEXT NOT NULL DEFAULT '',
+    file_path      TEXT NOT NULL DEFAULT '',
+    start_line     INTEGER NOT NULL DEFAULT 0,
+    end_line       INTEGER NOT NULL DEFAULT 0,
+    message        TEXT NOT NULL DEFAULT '',
+    snippet        TEXT NOT NULL DEFAULT '',
+    data_flow      JSONB NOT NULL DEFAULT '[]'::jsonb,
+    tags           JSONB NOT NULL DEFAULT '[]'::jsonb,
+    help_uri       TEXT NOT NULL DEFAULT '',
+    tainted        BOOLEAN NOT NULL DEFAULT false,
+    taint_reason   TEXT NOT NULL DEFAULT '',
+    triage_status  TEXT NOT NULL DEFAULT 'open'
+                     CHECK (triage_status IN ('open','confirmed','false_positive','needs_verification','patched')),
+    triage_note    TEXT NOT NULL DEFAULT '',
+    triaged_by     TEXT NOT NULL DEFAULT '',
+    triaged_at     TIMESTAMPTZ,
+    finding_id     BIGINT REFERENCES findings(id) ON DELETE SET NULL,
+    created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (scan_id, fingerprint)
+);
+CREATE INDEX IF NOT EXISTS idx_sast_issues_scan ON sast_issues(scan_id, id);
+CREATE INDEX IF NOT EXISTS idx_sast_issues_cwe ON sast_issues(tenant_id, cwe);
+CREATE INDEX IF NOT EXISTS idx_sast_issues_triage ON sast_issues(tenant_id, triage_status);
+
+-- U.2 Defensive Binary Hardening & Forensics Artifacts
+CREATE TABLE IF NOT EXISTS bin_artifacts (
+    id               BIGSERIAL PRIMARY KEY,
+    tenant_id        TEXT NOT NULL DEFAULT 'default',
+    task_id          BIGINT REFERENCES tasks(id) ON DELETE SET NULL,
+    file_name        TEXT NOT NULL,
+    size_bytes       BIGINT NOT NULL DEFAULT 0,
+    sha256           TEXT NOT NULL,
+    sha1             TEXT NOT NULL DEFAULT '',
+    md5              TEXT NOT NULL DEFAULT '',
+    format           TEXT NOT NULL DEFAULT 'unknown',
+    architecture     TEXT NOT NULL DEFAULT 'unknown',
+    bits             INTEGER NOT NULL DEFAULT 0,
+    endianness       TEXT NOT NULL DEFAULT 'unknown',
+    stripped         BOOLEAN NOT NULL DEFAULT false,
+    has_debug_info   BOOLEAN NOT NULL DEFAULT false,
+    overall_entropy  DOUBLE PRECISION NOT NULL DEFAULT 0,
+    packed_suspected BOOLEAN NOT NULL DEFAULT false,
+    hardening_score  INTEGER NOT NULL DEFAULT 0,
+    hardening_grade  TEXT NOT NULL DEFAULT 'F',
+    report           JSONB NOT NULL DEFAULT '{}'::jsonb,
+    tainted          BOOLEAN NOT NULL DEFAULT false,
+    taint_reason     TEXT NOT NULL DEFAULT '',
+    created_by       TEXT NOT NULL DEFAULT '',
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (tenant_id, sha256)
+);
+CREATE INDEX IF NOT EXISTS idx_bin_artifacts_tenant_time ON bin_artifacts(tenant_id, id DESC);
+
+-- U.3 Defensive Security Patch Generation & Regression Verification
+CREATE TABLE IF NOT EXISTS patch_candidates (
+    id                   BIGSERIAL PRIMARY KEY,
+    tenant_id            TEXT NOT NULL DEFAULT 'default',
+    finding_id           BIGINT REFERENCES findings(id) ON DELETE SET NULL,
+    sast_issue_id        BIGINT REFERENCES sast_issues(id) ON DELETE SET NULL,
+    title                TEXT NOT NULL,
+    rationale            TEXT NOT NULL DEFAULT '',
+    repo_dir             TEXT NOT NULL DEFAULT '',
+    unified_diff         TEXT NOT NULL,
+    diff_hash            TEXT NOT NULL,
+    files                JSONB NOT NULL DEFAULT '[]'::jsonb,
+    test_command         JSONB NOT NULL DEFAULT '[]'::jsonb,
+    status               TEXT NOT NULL DEFAULT 'draft'
+                           CHECK (status IN ('draft','applied','verified','failed','approved','rejected')),
+    first_attempt_pass   BOOLEAN NOT NULL DEFAULT false,
+    regression_free      BOOLEAN NOT NULL DEFAULT false,
+    retest_verdict       TEXT NOT NULL DEFAULT '',
+    created_by           TEXT NOT NULL DEFAULT '',
+    approved_by          TEXT NOT NULL DEFAULT '',
+    approval_note        TEXT NOT NULL DEFAULT '',
+    approved_at          TIMESTAMPTZ,
+    created_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at           TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_patch_candidates_tenant_time ON patch_candidates(tenant_id, id DESC);
+CREATE INDEX IF NOT EXISTS idx_patch_candidates_finding ON patch_candidates(finding_id);
+
+CREATE TABLE IF NOT EXISTS patch_runs (
+    id              BIGSERIAL PRIMARY KEY,
+    tenant_id       TEXT NOT NULL DEFAULT 'default',
+    candidate_id    BIGINT NOT NULL REFERENCES patch_candidates(id) ON DELETE CASCADE,
+    attempt_number  INTEGER NOT NULL DEFAULT 1,
+    workspace_mode  TEXT NOT NULL DEFAULT '',
+    applied         BOOLEAN NOT NULL DEFAULT false,
+    tests_ran       BOOLEAN NOT NULL DEFAULT false,
+    tests_passed    BOOLEAN NOT NULL DEFAULT false,
+    regression_free BOOLEAN NOT NULL DEFAULT false,
+    duration_ms     BIGINT NOT NULL DEFAULT 0,
+    test_command    JSONB NOT NULL DEFAULT '[]'::jsonb,
+    apply_output    TEXT NOT NULL DEFAULT '',
+    test_output     TEXT NOT NULL DEFAULT '',
+    error           TEXT NOT NULL DEFAULT '',
+    triggered_by    TEXT NOT NULL DEFAULT '',
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_patch_runs_candidate ON patch_runs(candidate_id, id DESC);
+
+-- U.4 Long-Form Threat-Intel Multi-Hop QA & Timelines
+CREATE TABLE IF NOT EXISTS intel_documents (
+    id              BIGSERIAL PRIMARY KEY,
+    tenant_id       TEXT NOT NULL DEFAULT 'default',
+    title           TEXT NOT NULL,
+    source_uri      TEXT NOT NULL DEFAULT '',
+    format          TEXT NOT NULL DEFAULT 'markdown',
+    content_sha256  TEXT NOT NULL,
+    char_count      INTEGER NOT NULL DEFAULT 0,
+    token_estimate  INTEGER NOT NULL DEFAULT 0,
+    chunk_count     INTEGER NOT NULL DEFAULT 0,
+    tainted_chunks  INTEGER NOT NULL DEFAULT 0,
+    indicators      JSONB NOT NULL DEFAULT '[]'::jsonb,
+    created_by      TEXT NOT NULL DEFAULT '',
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (tenant_id, content_sha256)
+);
+CREATE INDEX IF NOT EXISTS idx_intel_documents_tenant_time ON intel_documents(tenant_id, id DESC);
+
+CREATE TABLE IF NOT EXISTS intel_chunks (
+    id             BIGSERIAL PRIMARY KEY,
+    tenant_id      TEXT NOT NULL DEFAULT 'default',
+    document_id    BIGINT NOT NULL REFERENCES intel_documents(id) ON DELETE CASCADE,
+    seq            INTEGER NOT NULL,
+    section_title  TEXT NOT NULL DEFAULT '',
+    start_offset   INTEGER NOT NULL DEFAULT 0,
+    end_offset     INTEGER NOT NULL DEFAULT 0,
+    start_line     INTEGER NOT NULL DEFAULT 0,
+    end_line       INTEGER NOT NULL DEFAULT 0,
+    token_estimate INTEGER NOT NULL DEFAULT 0,
+    content        TEXT NOT NULL,
+    tainted        BOOLEAN NOT NULL DEFAULT false,
+    taint_reason   TEXT NOT NULL DEFAULT '',
+    fts            TSVECTOR GENERATED ALWAYS AS (
+                     to_tsvector('english', coalesce(section_title, '') || ' ' || content)
+                   ) STORED,
+    UNIQUE (document_id, seq)
+);
+CREATE INDEX IF NOT EXISTS idx_intel_chunks_fts ON intel_chunks USING GIN (fts);
+CREATE INDEX IF NOT EXISTS idx_intel_chunks_doc ON intel_chunks(document_id, seq);
+
+CREATE TABLE IF NOT EXISTS intel_timelines (
+    id          BIGSERIAL PRIMARY KEY,
+    tenant_id   TEXT NOT NULL DEFAULT 'default',
+    title       TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    document_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+    events      JSONB NOT NULL DEFAULT '[]'::jsonb,
+    created_by  TEXT NOT NULL DEFAULT '',
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_intel_timelines_tenant_time ON intel_timelines(tenant_id, id DESC);
+
+-- U.5 Compliance & CycloneDX 1.5 SBOM Snapshots
+CREATE TABLE IF NOT EXISTS compliance_sboms (
+    id                  BIGSERIAL PRIMARY KEY,
+    tenant_id           TEXT NOT NULL DEFAULT 'default',
+    project_name        TEXT NOT NULL,
+    source_kind         TEXT NOT NULL DEFAULT 'generated' CHECK (source_kind IN ('generated','imported')),
+    repo_dir            TEXT NOT NULL DEFAULT '',
+    bom_format          TEXT NOT NULL DEFAULT 'CycloneDX',
+    spec_version        TEXT NOT NULL DEFAULT '1.5',
+    component_count     INTEGER NOT NULL DEFAULT 0,
+    vulnerability_count INTEGER NOT NULL DEFAULT 0,
+    summary             JSONB NOT NULL DEFAULT '{}'::jsonb,
+    bom                 JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_by          TEXT NOT NULL DEFAULT '',
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_compliance_sboms_tenant_time ON compliance_sboms(tenant_id, id DESC);
+

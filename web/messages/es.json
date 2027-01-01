@@ -182,7 +182,8 @@
       "traffic": "Tráfico",
       "workspace": "Espacio de trabajo",
       "threat-intel": "Inteligencia",
-      "users": "Usuarios y roles"
+      "users": "Usuarios y roles",
+      "analysis": "Análisis AppSec"
     }
   },
   "usersPage": {
@@ -4190,5 +4191,54 @@
     "time": "Hora",
     "empty": "Aún no hay decisiones registradas.",
     "saved": "Política de ejecución guardada."
+  },
+  "analysisPage": {
+    "title": "Banco de Análisis AppSec Empresarial",
+    "subtitle": "Triaje SAST y CWE, endurecimiento y forense binario defensivo, verificación de parches en aislamiento, QA de inteligencia con citas y cumplimiento OWASP ASVS / CycloneDX SBOM.",
+    "refresh": "Actualizar",
+    "tabs": {
+      "sast": "SAST y CWE",
+      "binary": "Forense Binario",
+      "patches": "Parches y Regresión",
+      "intel": "QA de Inteligencia",
+      "compliance": "Cumplimiento y SBOM"
+    },
+    "sast": {
+      "analyzersTitle": "Analizadores Instalados",
+      "analyzersDesc": "Detectados automáticamente en PATH. Instale la suite completa con Dockerfile.analysis.",
+      "scanTitle": "Ejecutar Escaneo Estático Local",
+      "scanDesc": "Ejecuta analizadores en modo solo lectura aislado y persiste hallazgos CWE normalizados.",
+      "sarifTitle": "Importar SARIF 2.1.0",
+      "sarifDesc": "Importa reportes SARIF de Semgrep, CodeQL, gosec, Bandit o Trivy con control de inyección de prompts.",
+      "issuesTitle": "Hallazgos SAST Normalizados",
+      "sliceBtn": "Ver Código",
+      "sliceDialogTitle": "Contexto de Función y Llamadores",
+      "callersHeading": "Referencias de Llamadores"
+    },
+    "binary": {
+      "title": "Auditoría Estática de Endurecimiento y Forense Binario",
+      "desc": "Inspección de solo lectura de ELF, PE y Mach-O (nunca ejecuta el binario). Verifica PIE/ASLR, NX/DEP, RELRO, Canary, CFG, firma y entropía.",
+      "sectionsHeading": "Tabla de Entropía por Sección"
+    },
+    "patches": {
+      "proposeTitle": "Proponer Parche de Seguridad",
+      "proposeDesc": "Valida diffs unificados, ejecuta pruebas de regresión en un git worktree aislado y requiere aprobación RBAC.",
+      "diffTitle": "Diff Unificado e Historial de Verificación",
+      "inspectBtn": "Inspeccionar"
+    },
+    "intel": {
+      "ingestTitle": "Ingerir Aviso de Amenazas Extenso",
+      "searchTitle": "Búsqueda Multi-Salto con Citas",
+      "auditTitle": "Auditor de Citas",
+      "auditDesc": "Verifica cada referencia [doc:X#chunk:Y] contra los fragmentos indexados.",
+      "timelineTitle": "Constructor de Línea Temporal",
+      "timelineDesc": "Crea y guarda líneas temporales cronológicas con citas verificables."
+    },
+    "compliance": {
+      "postureTitle": "Postura OWASP ASVS v4.0.3 y CWE Top 25",
+      "downloadMd": "Descargar Informe Markdown",
+      "sbomTitle": "Generador e Importador CycloneDX 1.5 SBOM",
+      "sbomDesc": "Genera un SBOM CycloneDX 1.5 desde go.mod, package.json, requirements.txt y Cargo.toml, o importa uno externo."
+    }
   }
 }

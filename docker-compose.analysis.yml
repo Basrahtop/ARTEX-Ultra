@@ -1,0 +1,29 @@
+# Enterprise Analysis Profile overlay for ARTEX-Ultra.
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.analysis.yml up -d --build
+#
+# Optional CodeQL bundle:
+#   INSTALL_CODEQL=1 docker compose -f docker-compose.yml -f docker-compose.analysis.yml build
+
+services:
+  artex:
+    image: artex-ultra-analysis:local
+    build:
+      context: .
+      dockerfile: Dockerfile.analysis
+      args:
+        INSTALL_CODEQL: ${INSTALL_CODEQL:-0}
+    environment:
+      # Enable strict bubblewrap sandbox by default for static analysis & patch runs.
+      ARTEX_TOOL_SANDBOX: ${ARTEX_TOOL_SANDBOX:-sandbox}
+      # Default to DeepSeek-V4.1-Flash-1214 (OpenAI-compatible) when OPENAI_API_KEY is supplied.
+      ARTEX_LLM_PROVIDER: ${ARTEX_LLM_PROVIDER:-openai}
+      ARTEX_LLM_MODEL: ${ARTEX_LLM_MODEL:-deepseek-v4.1-flash-1214}
+      ARTEX_LLM_BASE_URL: ${ARTEX_LLM_BASE_URL:-https://api.deepseek.com/v1}
+      SEMGREP_SEND_METRICS: "off"
+      DO_NOT_TRACK: "1"
+    volumes:
+      - ./data:/app/data
+      - ./skills:/app/skills
+      # Optional read-only mount for local repositories/artifacts to inspect.
+      - ${ANALYSIS_TARGET_DIR:-./data/targets}:/app/targets:ro

@@ -182,7 +182,8 @@
       "traffic": "Traffic",
       "workspace": "Workspace",
       "threat-intel": "Threat intel",
-      "users": "Users & roles"
+      "users": "Users & roles",
+      "analysis": "AppSec Analysis"
     }
   },
   "usersPage": {
@@ -4190,5 +4191,54 @@
     "time": "Time",
     "empty": "No decisions recorded yet.",
     "saved": "Runtime policy saved."
+  },
+  "analysisPage": {
+    "title": "Enterprise AppSec Analysis Workbench",
+    "subtitle": "SAST & CWE triage, defensive binary hardening & forensics, isolated patch regression verification, citation-grounded threat-intel QA, and OWASP ASVS / CycloneDX SBOM compliance.",
+    "refresh": "Refresh",
+    "tabs": {
+      "sast": "SAST & CWE",
+      "binary": "Binary Forensics",
+      "patches": "Patch & Regression",
+      "intel": "Threat-Intel QA",
+      "compliance": "Compliance & SBOM"
+    },
+    "sast": {
+      "analyzersTitle": "Installed Analyzers",
+      "analyzersDesc": "Auto-probed on PATH. Install the full enterprise suite via Dockerfile.analysis.",
+      "scanTitle": "Run Local Static Scan",
+      "scanDesc": "Executes applicable analyzers in sandboxed read-only mode and stores CWE-normalized issues.",
+      "sarifTitle": "Import SARIF 2.1.0",
+      "sarifDesc": "Ingest Semgrep, CodeQL, gosec, Bandit, or Trivy SARIF with data-flow traces & prompt-injection screening.",
+      "issuesTitle": "Normalized SAST Issues",
+      "sliceBtn": "Code Slice",
+      "sliceDialogTitle": "Cross-Function Code Context & Callers",
+      "callersHeading": "Cross-File Caller References"
+    },
+    "binary": {
+      "title": "Static Binary Hardening & Forensics Audit",
+      "desc": "Read-only ELF, PE, and Mach-O inspection (never executes the binary). Checks PIE/ASLR, NX/DEP, RELRO, Canary, CFG, code-signing, section entropy, and IOC strings.",
+      "sectionsHeading": "Section Entropy Table"
+    },
+    "patches": {
+      "proposeTitle": "Propose Security Patch Candidate",
+      "proposeDesc": "Unified diffs are validated for path safety, tested inside an isolated git worktree (live repo untouched), and require RBAC approver sign-off.",
+      "diffTitle": "Unified Diff & Verification History",
+      "inspectBtn": "Inspect"
+    },
+    "intel": {
+      "ingestTitle": "Ingest Long-Form Threat Advisory",
+      "searchTitle": "Citation-Grounded Multi-Hop Search",
+      "auditTitle": "Citation Grounding Auditor",
+      "auditDesc": "Paste any synthesized summary to verify every [doc:X#chunk:Y] reference against indexed chunks.",
+      "timelineTitle": "Chronological Timeline Builder",
+      "timelineDesc": "Build and persist source-cited incident timelines."
+    },
+    "compliance": {
+      "postureTitle": "OWASP ASVS v4.0.3 & CWE Top 25 Posture",
+      "downloadMd": "Download Markdown Report",
+      "sbomTitle": "CycloneDX 1.5 SBOM Generator & Importer",
+      "sbomDesc": "Generate a CycloneDX 1.5 SBOM directly from go.mod, package.json, requirements.txt, and Cargo.toml, or import an external SBOM."
+    }
   }
 }
