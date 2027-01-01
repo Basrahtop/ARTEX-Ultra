@@ -25,6 +25,9 @@ func TestAnalysisRBACMatrix(t *testing.T) {
 		{http.MethodPost, "/api/v1/security/analysis/sast/scans", "operator", false},
 		{http.MethodPost, "/api/v1/security/analysis/sast/scans", "security_operator", true},
 		{http.MethodPost, "/api/v1/security/analysis/patches", "security_operator", true},
+		{http.MethodPost, "/api/v1/security/analysis/patches/1/apply-branch", "viewer", false},
+		{http.MethodPost, "/api/v1/security/analysis/patches/1/apply-branch", "operator", false},
+		{http.MethodPost, "/api/v1/security/analysis/patches/1/apply-branch", "security_operator", true},
 		{http.MethodPost, "/api/v1/security/analysis/intel/documents", "security_operator", true},
 		{http.MethodPost, "/api/v1/security/analysis/intel/verify-citations", "security_operator", true},
 		{http.MethodGet, "/api/v1/security/analysis/compliance/posture", "viewer", true},
@@ -99,8 +102,8 @@ func TestAnalysisAnalyzerProbeAndSliceEndpoint(t *testing.T) {
 func TestAnalysisHostToolsRegistered(t *testing.T) {
 	srv := &Server{}
 	tools := srv.analysisTools()
-	if len(tools) != 17 {
-		t.Fatalf("expected 17 analysis host tools, got %d", len(tools))
+	if len(tools) != 18 {
+		t.Fatalf("expected 18 analysis host tools, got %d", len(tools))
 	}
 	binds := analysisToolBindings()
 	for _, tool := range tools {
