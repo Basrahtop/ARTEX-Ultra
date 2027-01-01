@@ -24,7 +24,7 @@ func TestLLMPresetsCatalog(t *testing.T) {
 	}
 	seenIDs := map[string]bool{}
 	seenCategories := map[string]bool{}
-	var hasDeepSeekOfficial, hasOpenRouter, hasLocal bool
+	var hasDeepSeekOfficial, hasOpenRouter, hasLocal, hasGeminiHelium, hasGeminiNeon, hasGeminiCarbon bool
 	for _, p := range body.Presets {
 		if p.ID == "" || p.Name == "" || p.BaseURL == "" || p.Model == "" {
 			t.Fatalf("incomplete preset: %+v", p)
@@ -38,6 +38,27 @@ func TestLLMPresetsCatalog(t *testing.T) {
 			t.Fatalf("preset %s context window %d out of [32, 1000]", p.ID, p.ContextWindowK)
 		}
 		switch p.ID {
+		case "gemini-helium-official":
+			hasGeminiHelium = true
+			if p.Model != "gemini-helium" || p.BaseURL != "https://generativelanguage.googleapis.com/v1beta/openai" {
+				t.Fatalf("unexpected gemini helium preset: %+v", p)
+			}
+			if p.InputCostPer1MUSD <= 0 || p.OutputCostPer1MUSD <= 0 {
+				t.Fatalf("expected positive pricing for gemini helium: %+v", p)
+			}
+		case "gemini-4-neon-official":
+			hasGeminiNeon = true
+			if p.Model != "gemini-4-neon" || p.ReasoningEffort == "minimal" {
+				t.Fatalf("unexpected gemini neon preset: %+v", p)
+			}
+			if p.InputCostPer1MUSD <= 0 || p.OutputCostPer1MUSD <= 0 {
+				t.Fatalf("expected positive pricing for gemini neon: %+v", p)
+			}
+		case "gemini-4-carbon-official":
+			hasGeminiCarbon = true
+			if p.Model != "gemini-4-carbon" || p.ReasoningEffort == "minimal" {
+				t.Fatalf("unexpected gemini carbon preset: %+v", p)
+			}
 		case "deepseek-v4.1-flash-official":
 			hasDeepSeekOfficial = true
 			if p.ContextWindowK != 1000 {
@@ -49,8 +70,9 @@ func TestLLMPresetsCatalog(t *testing.T) {
 			hasLocal = true
 		}
 	}
-	if !hasDeepSeekOfficial || !hasOpenRouter || !hasLocal {
-		t.Fatalf("missing required presets: official=%v openrouter=%v local=%v", hasDeepSeekOfficial, hasOpenRouter, hasLocal)
+	if !hasDeepSeekOfficial || !hasOpenRouter || !hasLocal || !hasGeminiHelium || !hasGeminiNeon || !hasGeminiCarbon {
+		t.Fatalf("missing required presets: deepseek=%v openrouter=%v local=%v helium=%v neon=%v carbon=%v",
+			hasDeepSeekOfficial, hasOpenRouter, hasLocal, hasGeminiHelium, hasGeminiNeon, hasGeminiCarbon)
 	}
 	for _, cat := range []string{"cloud", "aggregator", "local"} {
 		if !seenCategories[cat] {
