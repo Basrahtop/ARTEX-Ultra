@@ -182,7 +182,8 @@
       "traffic": "トラフィック",
       "workspace": "ワークスペース",
       "threat-intel": "脅威インテリジェンス",
-      "users": "ユーザーとロール"
+      "users": "ユーザーとロール",
+      "analysis": "セキュリティ分析"
     }
   },
   "usersPage": {

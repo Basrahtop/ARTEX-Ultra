@@ -241,6 +241,11 @@ var builtinAgents = []builtinAgent{
 	{"auto", "Auto", "assistant", "平台操作助手：用工具管理任务(建/看/暂停/给提示)与资产，并可创建/修改 skill、自定义工具、MCP。", nil, false, nil},
 	// 渗透测试:内置「独立渗透」agent。经对话页驱动,一人从侦察到收尾走完整条渗透链,自己规划自己执行自己验证。默认开启交互式 shell。
 	{"pentest", "渗透测试", "assistant", "独立渗透 agent：一人从侦察→找攻击面→深入利用→验证→收尾走完整条链，自己规划、自己执行、自己对抗式验证。", nil, true, intp(0)},
+	// Enterprise AppSec specialist agents (additive; defensive analysis & remediation).
+	{"sast_auditor", "SAST & CWE Auditor", "assistant", "Static vulnerability auditor: runs SARIF/Semgrep/CodeQL/gosec/Bandit/Cppcheck/clang-tidy/Trivy, slices cross-function code context, classifies CWEs, and triages false positives.", nil, false, nil},
+	{"binary_triage_analyst", "Binary Hardening & Forensics Analyst", "assistant", "Defensive binary forensics specialist: audits ELF/PE/Mach-O headers, Shannon entropy, compiler mitigations (PIE/NX/RELRO/Canary/CFG/signing), and import/string threat indicators without executing binaries.", nil, false, nil},
+	{"patch_engineer", "Security Patch & Regression Engineer", "assistant", "Defensive remediation engineer: crafts minimal unified diffs, validates them in isolated git worktrees, executes allowlisted regression test suites, and submits verified patches for human approval.", nil, false, nil},
+	{"intel_analyst", "Threat-Intel Multi-Hop QA Analyst", "assistant", "Long-form threat intelligence analyst: ingests and chunks advisories, performs citation-grounded multi-hop retrieval ([doc:X#chunk:Y]), routes normalized IOCs into quarantine, and builds chronological timelines.", nil, false, nil},
 }
 
 // seedBuiltins inserts the fixed built-in agents and their variable catalog (idempotent).

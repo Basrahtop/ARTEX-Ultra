@@ -324,6 +324,7 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		wireTools(m.pg, domainReg) // 内置工具表：按 agent 过滤 + 覆盖描述/schema + 注入默认值
 		seedPrompts(m.pg)          // 内置 agent 默认提示词正文播种进 agent_prompts(仅空时)
 		s.seedOrchestrationTools() // P2 跨任务编排工具 seed 进 tools 表(可按 agent 绑定)
+		s.seedAnalysisTools()      // Enterprise AppSec analysis tools bound to specialist agents
 		if err := s.seedFindingRetester(); err != nil {
 			log.Printf("[retester] seed: %v", err)
 		}
@@ -849,6 +850,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/llm", s.setLLM)
 	mux.HandleFunc("POST /api/llm/test", s.testLLM)
 	mux.HandleFunc("GET /api/llm/gateways", s.localGateways)
+	mux.HandleFunc("GET /api/llm/presets", s.llmPresets)
 
 	// asset system
 	mux.HandleFunc("GET /api/assets", s.listAssets)
@@ -1134,6 +1136,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/security/releases/{id}/verify", s.secVerifyRelease)
 	mux.HandleFunc("GET /api/v1/security/releases/{id}/diff", s.secReleaseDiff)
 	mux.HandleFunc("GET /api/v1/security/releases/{id}/package", s.secReleasePackage)
+
+	// Enterprise AppSec Analysis Modules (SAST, Binary Forensics, Patch Verification, Threat-Intel QA)
+	s.registerAnalysisRoutes(mux)
 
 	// /api/* goes through CORS + JWT; everything else is served by the embedded
 	// frontend (public — auth is enforced client-side and on the API). With the

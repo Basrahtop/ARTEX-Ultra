@@ -1,0 +1,72 @@
+# syntax=docker/dockerfile:1
+#
+# ARTEX-Ultra Enterprise Analysis Image (SAST + Defensive Binary Forensics + Patch Verification)
+# Extends the core runtime with vetted static analyzers and isolated sandboxing tools:
+#   - Semgrep, Bandit (Python SAST)
+#   - gosec (Go SAST)
+#   - Cppcheck, clang-tidy (C/C++ SAST)
+#   - Trivy (IaC / dependency / secret scanning)
+#   - Optional CodeQL CLI (opt-in via --build-arg INSTALL_CODEQL=1)
+#   - binutils (read-only metadata), git (worktree patch isolation), bubblewrap (Linux sandbox)
+#
+# Build (after building the Go binary with embedded UI into dist/<TARGETARCH>/artex):
+#   docker build -f Dockerfile.analysis -t artex-ultra-analysis:local .
+#   docker build -f Dockerfile.analysis --build-arg INSTALL_CODEQL=1 -t artex-ultra-analysis:codeql .
+
+FROM python:3.12-slim-bookworm
+ARG TARGETARCH
+ARG INSTALL_CODEQL=0
+ARG CODEQL_VERSION=v2.20.4
+ARG GO_VERSION=1.24.2
+ARG TRIVY_VERSION=0.61.1
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      ca-certificates ripgrep curl wget vim git jq unzip gnupg \
+      dnsutils iputils-ping netcat-openbsd whois nmap bubblewrap \
+      cppcheck clang-tidy binutils patch make \
+    && curl -fsSL https://deb.nodesource.com/setup_20.x | bash - \
+    && apt-get install -y --no-install-recommends nodejs \
+    && rm -rf /var/lib/apt/lists/*
+
+# Python SAST analyzers (Semgrep + Bandit) + pytest for isolated patch verification.
+RUN pip install --no-cache-dir semgrep bandit pytest
+
+# Go toolchain + gosec for Go SAST and `go test` patch verification.
+RUN curl -fsSL "https://go.dev/dl/go${GO_VERSION}.linux-${TARGETARCH}.tar.gz" -o /tmp/go.tgz \
+    && tar -C /usr/local -xzf /tmp/go.tgz \
+    && rm -f /tmp/go.tgz
+ENV PATH="/usr/local/go/bin:/root/go/bin:${PATH}"
+RUN go install github.com/securego/gosec/v2/cmd/gosec@latest
+
+# Trivy filesystem scanner (SARIF output).
+RUN TRIVY_ARCH=$([ "$TARGETARCH" = "arm64" ] && echo "ARM64" || echo "64bit") \
+    && curl -fsSL "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-${TRIVY_ARCH}.tar.gz" -o /tmp/trivy.tgz \
+    && tar -C /usr/local/bin -xzf /tmp/trivy.tgz trivy \
+    && rm -f /tmp/trivy.tgz
+
+# Optional CodeQL CLI bundle (amd64 only; enabled with --build-arg INSTALL_CODEQL=1).
+RUN if [ "$INSTALL_CODEQL" = "1" ] && [ "$TARGETARCH" = "amd64" ]; then \
+      curl -fsSL "https://github.com/github/codeql-cli-binaries/releases/download/${CODEQL_VERSION}/codeql-linux64.zip" -o /tmp/codeql.zip \
+      && unzip -q /tmp/codeql.zip -d /opt \
+      && ln -s /opt/codeql/codeql /usr/local/bin/codeql \
+      && rm -f /tmp/codeql.zip; \
+    fi
+
+# Preinstall Playwright MCP/CLI + Chromium (matches base ARTEX-Ultra runtime).
+RUN npm install -g @playwright/mcp@latest @playwright/cli@latest playwright@latest \
+    && playwright install --with-deps chromium \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+COPY dist/${TARGETARCH}/artex /app/artex
+COPY start.sh /app/start.sh
+RUN chmod +x /app/artex /app/start.sh
+COPY skills/ /app/skills/
+
+ENV SEMGREP_SEND_METRICS=off \
+    DO_NOT_TRACK=1
+
+VOLUME ["/app/data"]
+EXPOSE 8787 8788
+ENTRYPOINT ["/app/start.sh"]
+CMD ["-addr", ":8787", "-proxy", ":8788"]

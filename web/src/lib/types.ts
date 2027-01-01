@@ -2002,3 +2002,231 @@ export interface SecurityUser {
   created_at: string;
   updated_at: string;
 }
+
+// ---- Enterprise LLM Presets & AppSec Analysis Modules ----
+
+export interface LLMPreset {
+  id: string;
+  name: string;
+  category: "cloud" | "aggregator" | "local";
+  format: "openai" | "anthropic" | "openai-responses";
+  base_url: string;
+  model: string;
+  context_window_k: number;
+  max_tokens: number;
+  max_tokens_field?: string;
+  thinking_type?: string;
+  reasoning_effort?: string;
+  streaming: boolean;
+  docs_url?: string;
+  notes?: string;
+  role_efforts?: Record<string, string>;
+}
+
+export interface SASTAnalyzerInfo {
+  id: string;
+  name: string;
+  languages: string[];
+  installed: boolean;
+  binary_path?: string;
+  version?: string;
+  output_mode: string;
+  description: string;
+}
+
+export interface SASTFlowStep {
+  step: number;
+  file_path: string;
+  start_line: number;
+  end_line?: number;
+  message?: string;
+  snippet?: string;
+}
+
+export interface SASTScanSummary {
+  total: number;
+  by_severity: Record<string, number>;
+  by_tool: Record<string, number>;
+  by_cwe: Record<string, number>;
+  tainted_count: number;
+}
+
+export interface SASTScan {
+  id: number;
+  target_dir: string;
+  source_kind: "local_scan" | "sarif_import";
+  analyzers: string[];
+  summary: SASTScanSummary;
+  status: string;
+  created_by: string;
+  created_at: string;
+  completed_at?: string;
+}
+
+export interface SASTIssue {
+  id: number;
+  scan_id: number;
+  fingerprint: string;
+  tool: string;
+  rule_id: string;
+  rule_name?: string;
+  cwe?: string;
+  cwe_list?: string[];
+  severity: string;
+  confidence?: string;
+  file_path: string;
+  start_line: number;
+  end_line?: number;
+  message: string;
+  snippet?: string;
+  data_flow?: SASTFlowStep[];
+  tainted: boolean;
+  taint_reason?: string;
+  triage_status: "open" | "confirmed" | "false_positive" | "needs_verification" | "patched";
+  triage_note?: string;
+  triaged_by?: string;
+  finding_id?: number;
+  created_at: string;
+}
+
+export interface BinHardeningControl {
+  control: string;
+  status: "pass" | "partial" | "fail" | "unknown";
+  detail: string;
+  remediation?: string;
+}
+
+export interface BinSectionInfo {
+  name: string;
+  address: number;
+  size: number;
+  permissions: string;
+  entropy: number;
+  high_entropy: boolean;
+}
+
+export interface BinArtifact {
+  id: number;
+  file_name: string;
+  size_bytes: number;
+  sha256: string;
+  sha1: string;
+  md5: string;
+  format: string;
+  architecture: string;
+  bits: number;
+  endianness: string;
+  stripped: boolean;
+  has_debug_info: boolean;
+  overall_entropy: number;
+  packed_suspected: boolean;
+  hardening_score: number;
+  hardening_grade: string;
+  tainted: boolean;
+  taint_reason?: string;
+  created_by: string;
+  created_at: string;
+  report: {
+    sections: BinSectionInfo[];
+    hardening: { score: number; grade: string; controls: BinHardeningControl[] };
+    imports?: string[];
+    risk_categories?: string[];
+    ioc_candidates?: string[];
+  };
+}
+
+export interface PatchCandidate {
+  id: number;
+  finding_id?: number;
+  sast_issue_id?: number;
+  title: string;
+  rationale: string;
+  repo_dir: string;
+  unified_diff: string;
+  diff_hash: string;
+  files: string[];
+  test_command: string[];
+  status: "draft" | "applied" | "verified" | "failed" | "approved" | "rejected";
+  first_attempt_pass: boolean;
+  regression_free: boolean;
+  retest_verdict?: string;
+  created_by: string;
+  approved_by?: string;
+  approval_note?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PatchRun {
+  id: number;
+  candidate_id: number;
+  attempt_number: number;
+  workspace_mode: string;
+  applied: boolean;
+  tests_ran: boolean;
+  tests_passed: boolean;
+  regression_free: boolean;
+  duration_ms: number;
+  test_command: string[];
+  apply_output?: string;
+  test_output?: string;
+  error?: string;
+  triggered_by: string;
+  created_at: string;
+}
+
+export interface IntelExtractedIOC {
+  type: string;
+  value: string;
+}
+
+export interface IntelDocument {
+  id: number;
+  title: string;
+  source_uri?: string;
+  format: string;
+  content_sha256: string;
+  char_count: number;
+  token_estimate: number;
+  chunk_count: number;
+  tainted_chunks: number;
+  indicators: IntelExtractedIOC[];
+  created_by: string;
+  created_at: string;
+}
+
+export interface IntelChunk {
+  id: number;
+  document_id: number;
+  document_title?: string;
+  seq: number;
+  citation: string;
+  section_title: string;
+  start_line: number;
+  end_line: number;
+  token_estimate: number;
+  content: string;
+  tainted: boolean;
+  taint_reason?: string;
+  rank?: number;
+}
+
+export interface IntelTimelineEvent {
+  timestamp: string;
+  summary: string;
+  actors?: string[];
+  techniques?: string[];
+  citations: string[];
+  uncited?: boolean;
+}
+
+export interface IntelTimeline {
+  id: number;
+  title: string;
+  description?: string;
+  document_ids: number[];
+  events: IntelTimelineEvent[];
+  created_by: string;
+  created_at: string;
+}
+

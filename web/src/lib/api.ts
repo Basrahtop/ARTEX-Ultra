@@ -93,6 +93,17 @@ import type {
   SecurityRole,
   SecuritySource,
   SecurityUser,
+  BinArtifact,
+  IntelChunk,
+  IntelDocument,
+  IntelTimeline,
+  IntelTimelineEvent,
+  LLMPreset,
+  PatchCandidate,
+  PatchRun,
+  SASTAnalyzerInfo,
+  SASTIssue,
+  SASTScan,
   SessionTokenUsage,
   Settings,
   Severity,
@@ -1530,4 +1541,74 @@ export const api = {
       indicators,
       source_id: sourceId ?? null,
     }),
+
+  // ---- Enterprise LLM Presets & AppSec Analysis Modules ----
+  llmPresets: () => get<{ presets: LLMPreset[] }>("/llm/presets").then((r) => arr(r.presets)),
+
+  analysisAnalyzers: () =>
+    get<{ analyzers: SASTAnalyzerInfo[] }>("/v1/security/analysis/sast/analyzers").then((r) => arr(r.analyzers)),
+  analysisSASTScans: (limit = 50) =>
+    get<{ scans: SASTScan[] }>(`/v1/security/analysis/sast/scans?limit=${limit}`).then((r) => arr(r.scans)),
+  analysisRunSASTScan: (body: { target_dir: string; analyzers?: string[]; codeql_db?: string; task_id?: number }) =>
+    post<{ scan: SASTScan; issues: SASTIssue[] }>("/v1/security/analysis/sast/scans", body),
+  analysisImportSARIF: (body: { sarif: string; tool_name?: string; target_dir?: string; task_id?: number }) =>
+    post<{ scan: SASTScan; issues: SASTIssue[] }>("/v1/security/analysis/sast/sarif", body),
+  analysisSASTIssues: (opts?: { scan_id?: number; severity?: string; cwe?: string; triage_status?: string; limit?: number }) => {
+    const sp = new URLSearchParams();
+    if (opts?.scan_id) sp.set("scan_id", String(opts.scan_id));
+    if (opts?.severity) sp.set("severity", opts.severity);
+    if (opts?.cwe) sp.set("cwe", opts.cwe);
+    if (opts?.triage_status) sp.set("triage_status", opts.triage_status);
+    if (opts?.limit) sp.set("limit", String(opts.limit));
+    const q = sp.toString();
+    return get<{ issues: SASTIssue[] }>(`/v1/security/analysis/sast/issues${q ? `?${q}` : ""}`).then((r) => arr(r.issues));
+  },
+  analysisTriageSASTIssue: (id: number, body: { triage_status: SASTIssue["triage_status"]; triage_note: string; cwe?: string }) =>
+    patch<SASTIssue>(`/v1/security/analysis/sast/issues/${id}/triage`, body),
+  analysisPromoteSASTIssue: (id: number) =>
+    post<{ issue_id: number; finding_id: number }>(`/v1/security/analysis/sast/issues/${id}/promote`),
+
+  analysisBinArtifacts: (limit = 50) =>
+    get<{ artifacts: BinArtifact[] }>(`/v1/security/analysis/bin/artifacts?limit=${limit}`).then((r) => arr(r.artifacts)),
+  analysisInspectBinary: (body: { file_path?: string; file_name?: string; content_base64?: string }) =>
+    post<BinArtifact>("/v1/security/analysis/bin/inspect", body),
+
+  analysisPatches: (limit = 50) =>
+    get<{ candidates: PatchCandidate[] }>(`/v1/security/analysis/patches?limit=${limit}`).then((r) => arr(r.candidates)),
+  analysisCreatePatch: (body: {
+    title: string;
+    rationale?: string;
+    repo_dir: string;
+    unified_diff: string;
+    test_command?: string[];
+    finding_id?: number;
+    sast_issue_id?: number;
+  }) => post<PatchCandidate>("/v1/security/analysis/patches", body),
+  analysisVerifyPatch: (id: number, testCommand?: string[]) =>
+    post<{ run: PatchRun; candidate: PatchCandidate }>(`/v1/security/analysis/patches/${id}/verify`, {
+      test_command: testCommand ?? [],
+    }),
+  analysisPatchRuns: (id: number) =>
+    get<{ runs: PatchRun[] }>(`/v1/security/analysis/patches/${id}/runs`).then((r) => arr(r.runs)),
+  analysisDecidePatch: (id: number, approve: boolean, note = "") =>
+    post<PatchCandidate>(`/v1/security/analysis/patches/${id}/${approve ? "approve" : "reject"}`, { note }),
+
+  analysisIntelDocuments: (limit = 50) =>
+    get<{ documents: IntelDocument[] }>(`/v1/security/analysis/intel/documents?limit=${limit}`).then((r) => arr(r.documents)),
+  analysisIngestIntelDocument: (body: { title: string; format: string; source_uri?: string; content: string }) =>
+    post<IntelDocument>("/v1/security/analysis/intel/documents", body),
+  analysisSearchIntelChunks: (q: string, documentId?: number, limit = 15) => {
+    const sp = new URLSearchParams({ q, limit: String(limit) });
+    if (documentId) sp.set("document_id", String(documentId));
+    return get<{ chunks: IntelChunk[] }>(`/v1/security/analysis/intel/search?${sp}`).then((r) => arr(r.chunks));
+  },
+  analysisExtractIntelIOCs: (docId: number, sourceId: number, confidence = 0.6) =>
+    post<{ imported: number; skipped: number }>(`/v1/security/analysis/intel/documents/${docId}/extract-iocs`, {
+      source_id: sourceId,
+      confidence,
+    }),
+  analysisIntelTimelines: (limit = 30) =>
+    get<{ timelines: IntelTimeline[] }>(`/v1/security/analysis/intel/timelines?limit=${limit}`).then((r) => arr(r.timelines)),
+  analysisCreateIntelTimeline: (body: { title: string; description?: string; document_ids?: number[]; events: IntelTimelineEvent[] }) =>
+    post<IntelTimeline>("/v1/security/analysis/intel/timelines", body),
 };

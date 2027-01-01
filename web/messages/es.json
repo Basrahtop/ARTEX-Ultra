@@ -182,7 +182,8 @@
       "traffic": "Tráfico",
       "workspace": "Espacio de trabajo",
       "threat-intel": "Inteligencia",
-      "users": "Usuarios y roles"
+      "users": "Usuarios y roles",
+      "analysis": "Análisis AppSec"
     }
   },
   "usersPage": {

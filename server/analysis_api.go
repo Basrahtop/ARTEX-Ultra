@@ -1,0 +1,650 @@
+package server
+
+import (
+	"encoding/base64"
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/Autumn-27/artex/analysis/binforensics"
+	"github.com/Autumn-27/artex/analysis/intelqa"
+	"github.com/Autumn-27/artex/analysis/patch"
+	"github.com/Autumn-27/artex/analysis/sast"
+	"github.com/Autumn-27/artex/db"
+	"github.com/Autumn-27/artex/security/audit"
+)
+
+// registerAnalysisRoutes mounts the enterprise AppSec analysis module APIs
+// under /api/v1/security/analysis/* so server/rbac.go automatically enforces:
+//   - GET -> permRead
+//   - POST/PUT/PATCH -> permSecurityWrite
+//   - .../approve and .../reject -> permSecurityApprove
+func (s *Server) registerAnalysisRoutes(mux *http.ServeMux) {
+	// SAST & CWE
+	mux.HandleFunc("GET /api/v1/security/analysis/sast/analyzers", s.analysisDetectAnalyzers)
+	mux.HandleFunc("GET /api/v1/security/analysis/sast/scans", s.analysisListSASTScans)
+	mux.HandleFunc("POST /api/v1/security/analysis/sast/scans", s.analysisRunSASTScan)
+	mux.HandleFunc("POST /api/v1/security/analysis/sast/sarif", s.analysisImportSARIF)
+	mux.HandleFunc("GET /api/v1/security/analysis/sast/issues", s.analysisListSASTIssues)
+	mux.HandleFunc("POST /api/v1/security/analysis/sast/slice", s.analysisSliceCode)
+	mux.HandleFunc("PATCH /api/v1/security/analysis/sast/issues/{id}/triage", s.analysisTriageSASTIssue)
+	mux.HandleFunc("POST /api/v1/security/analysis/sast/issues/{id}/promote", s.analysisPromoteSASTIssue)
+
+	// Defensive Binary Hardening & Forensics
+	mux.HandleFunc("GET /api/v1/security/analysis/bin/artifacts", s.analysisListBinArtifacts)
+	mux.HandleFunc("POST /api/v1/security/analysis/bin/inspect", s.analysisInspectBinary)
+
+	// Defensive Patch Generation & Regression Verification
+	mux.HandleFunc("GET /api/v1/security/analysis/patches", s.analysisListPatches)
+	mux.HandleFunc("POST /api/v1/security/analysis/patches", s.analysisCreatePatch)
+	mux.HandleFunc("POST /api/v1/security/analysis/patches/{id}/verify", s.analysisVerifyPatch)
+	mux.HandleFunc("GET /api/v1/security/analysis/patches/{id}/runs", s.analysisListPatchRuns)
+	mux.HandleFunc("POST /api/v1/security/analysis/patches/{id}/approve", s.analysisApprovePatch)
+	mux.HandleFunc("POST /api/v1/security/analysis/patches/{id}/reject", s.analysisRejectPatch)
+
+	// Long-Form Threat-Intel Multi-Hop QA & Timelines
+	mux.HandleFunc("GET /api/v1/security/analysis/intel/documents", s.analysisListIntelDocs)
+	mux.HandleFunc("POST /api/v1/security/analysis/intel/documents", s.analysisIngestIntelDoc)
+	mux.HandleFunc("GET /api/v1/security/analysis/intel/search", s.analysisSearchIntelChunks)
+	mux.HandleFunc("GET /api/v1/security/analysis/intel/documents/{id}/chunks/{seq}", s.analysisReadIntelChunk)
+	mux.HandleFunc("POST /api/v1/security/analysis/intel/documents/{id}/extract-iocs", s.analysisExtractIntelIOCs)
+	mux.HandleFunc("GET /api/v1/security/analysis/intel/timelines", s.analysisListIntelTimelines)
+	mux.HandleFunc("POST /api/v1/security/analysis/intel/timelines", s.analysisCreateIntelTimeline)
+}
+
+func (s *Server) auditAnalysisEvent(r *http.Request, module, action string, attrs map[string]any) {
+	rec := s.auditFor()
+	if rec == nil {
+		return
+	}
+	if attrs == nil {
+		attrs = map[string]any{}
+	}
+	attrs["module"] = module
+	attrs["action"] = action
+	attrs["actor"] = securityActor(r)
+	rec.Emit(r.Context(), &audit.Event{
+		TraceID:    audit.TraceFrom(r.Context()),
+		Agent:      "analysis:" + module,
+		Type:       audit.TypeToolCompleted,
+		Severity:   audit.SeverityInfo,
+		Attributes: attrs,
+	})
+}
+
+// ---- SAST handlers ----
+
+func (s *Server) analysisDetectAnalyzers(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"analyzers": sast.DetectAnalyzers(r.Context())})
+}
+
+func (s *Server) analysisListSASTScans(w http.ResponseWriter, r *http.Request) {
+	pg := s.pg(w)
+	if pg == nil {
+		return
+	}
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	scans, err := pg.ListSASTScans(limit)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]any{"scans": scans})
+}
+
+func (s *Server) analysisRunSASTScan(w http.ResponseWriter, r *http.Request) {
+	pg := s.pg(w)
+	if pg == nil {
+		return
+	}
+	var req struct {
+		TaskID    *int64   `json:"task_id"`
+		TargetDir string   `json:"target_dir"`
+		Analyzers []string `json:"analyzers"`
+		CodeQLDB  string   `json:"codeql_db"`
+	}
+	if err := decode(r, &req); err != nil {
+		writeErr(w, 400, "bad json: "+err.Error())
+		return
+	}
+	res, err := sast.RunScan(r.Context(), sast.ScanOptions{
+		TargetDir: s.resolveAnalysisPath(req.TargetDir),
+		Analyzers: req.Analyzers,
+		CodeQLDB:  s.resolveAnalysisPath(req.CodeQLDB),
+	})
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	scan, err := pg.SaveSASTScan(req.TaskID, res.TargetDir, "local_scan", req.Analyzers, res.AnalyzerRuns, res.Issues, securityActor(r))
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	s.auditAnalysisEvent(r, "sast", "run_scan", map[string]any{"scan_id": scan.ID, "issues": len(res.Issues)})
+	writeJSON(w, 201, map[string]any{"scan": scan, "issues": res.Issues})
+}
+
+func (s *Server) analysisImportSARIF(w http.ResponseWriter, r *http.Request) {
+	pg := s.pg(w)
+	if pg == nil {
+		return
+	}
+	var req struct {
+		TaskID    *int64 `json:"task_id"`
+		TargetDir string `json:"target_dir"`
+		ToolName  string `json:"tool_name"`
+		SARIF     string `json:"sarif"`
+	}
+	if err := decode(r, &req); err != nil {
+		writeErr(w, 400, "bad json: "+err.Error())
+		return
+	}
+	issues, err := sast.ParseSARIF([]byte(req.SARIF), req.ToolName)
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	tool := strings.TrimSpace(req.ToolName)
+	if tool == "" && len(issues) > 0 {
+		tool = issues[0].Tool
+	}
+	if tool == "" {
+		tool = "sarif"
+	}
+	runs := []sast.AnalyzerRun{{Analyzer: tool, Status: "succeeded", IssueCount: len(issues)}}
+	scan, err := pg.SaveSASTScan(req.TaskID, strings.TrimSpace(req.TargetDir), "sarif_import", []string{tool}, runs, issues, securityActor(r))
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	s.auditAnalysisEvent(r, "sast", "import_sarif", map[string]any{"scan_id": scan.ID, "issues": len(issues)})
+	writeJSON(w, 201, map[string]any{"scan": scan, "issues": issues})
+}
+
+func (s *Server) analysisListSASTIssues(w http.ResponseWriter, r *http.Request) {
+	pg := s.pg(w)
+	if pg == nil {
+		return
+	}
+	q := r.URL.Query()
+	scanID, _ := strconv.ParseInt(q.Get("scan_id"), 10, 64)
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	issues, err := pg.ListSASTIssues(scanID, q.Get("severity"), q.Get("cwe"), q.Get("triage_status"), limit)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]any{"issues": issues})
+}
+
+func (s *Server) analysisSliceCode(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		RepoRoot       string `json:"repo_root"`
+		FilePath       string `json:"file_path"`
+		FocusLine      int    `json:"focus_line"`
+		BeforeLines    int    `json:"before_lines"`
+		AfterLines     int    `json:"after_lines"`
+		IncludeCallers *bool  `json:"include_callers"`
+	}
+	if err := decode(r, &req); err != nil {
+		writeErr(w, 400, "bad json: "+err.Error())
+		return
+	}
+	inc := true
+	if req.IncludeCallers != nil {
+		inc = *req.IncludeCallers
+	}
+	slice, err := sast.SliceCodeContext(s.resolveAnalysisPath(req.RepoRoot), req.FilePath, req.FocusLine, req.BeforeLines, req.AfterLines, inc)
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	writeJSON(w, 200, slice)
+}
+
+func (s *Server) analysisTriageSASTIssue(w http.ResponseWriter, r *http.Request) {
+	pg := s.pg(w)
+	if pg == nil {
+		return
+	}
+	id, ok := pathInt(r, "id")
+	if !ok || id <= 0 {
+		writeErr(w, 400, "bad issue id")
+		return
+	}
+	var req struct {
+		TriageStatus string `json:"triage_status"`
+		TriageNote   string `json:"triage_note"`
+		CWE          string `json:"cwe"`
+	}
+	if err := decode(r, &req); err != nil {
+		writeErr(w, 400, "bad json: "+err.Error())
+		return
+	}
+	rec, err := pg.UpdateSASTIssueTriage(id, req.TriageStatus, req.TriageNote, securityActor(r), req.CWE)
+	switch {
+	case errors.Is(err, db.ErrAnalysisNotFound):
+		writeErr(w, 404, "sast issue not found")
+		return
+	case errors.Is(err, db.ErrAnalysisInvalidState):
+		writeErr(w, 400, err.Error())
+		return
+	case err != nil:
+		writeErr(w, 500, err.Error())
+		return
+	}
+	s.auditAnalysisEvent(r, "sast", "triage_issue", map[string]any{"issue_id": id, "status": rec.TriageStatus})
+	writeJSON(w, 200, rec)
+}
+
+func (s *Server) analysisPromoteSASTIssue(w http.ResponseWriter, r *http.Request) {
+	pg := s.pg(w)
+	if pg == nil {
+		return
+	}
+	id, ok := pathInt(r, "id")
+	if !ok || id <= 0 {
+		writeErr(w, 400, "bad issue id")
+		return
+	}
+	fid, err := pg.PromoteSASTIssueToFinding(id, securityActor(r))
+	if errors.Is(err, db.ErrAnalysisNotFound) {
+		writeErr(w, 404, "sast issue not found")
+		return
+	}
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	s.auditAnalysisEvent(r, "sast", "promote_finding", map[string]any{"issue_id": id, "finding_id": fid})
+	writeJSON(w, 200, map[string]any{"issue_id": id, "finding_id": fid})
+}
+
+// ---- Binary Forensics handlers ----
+
+func (s *Server) analysisListBinArtifacts(w http.ResponseWriter, r *http.Request) {
+	pg := s.pg(w)
+	if pg == nil {
+		return
+	}
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	items, err := pg.ListBinArtifacts(limit)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]any{"artifacts": items})
+}
+
+func (s *Server) analysisInspectBinary(w http.ResponseWriter, r *http.Request) {
+	pg := s.pg(w)
+	if pg == nil {
+		return
+	}
+	var req struct {
+		TaskID        *int64 `json:"task_id"`
+		FilePath      string `json:"file_path"`
+		FileName      string `json:"file_name"`
+		ContentBase64 string `json:"content_base64"`
+	}
+	if err := decode(r, &req); err != nil {
+		writeErr(w, 400, "bad json: "+err.Error())
+		return
+	}
+	var rep *binforensics.ArtifactReport
+	var err error
+	if strings.TrimSpace(req.ContentBase64) != "" {
+		raw, derr := base64.StdEncoding.DecodeString(strings.TrimSpace(req.ContentBase64))
+		if derr != nil {
+			writeErr(w, 400, "invalid base64 payload: "+derr.Error())
+			return
+		}
+		rep, err = binforensics.InspectBytes(req.FileName, raw)
+	} else {
+		root := ""
+		if s.m != nil {
+			root = s.m.dir
+		}
+		rep, err = binforensics.InspectFile(s.resolveAnalysisPath(req.FilePath), root, binforensics.DefaultMaxFileBytes)
+	}
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	rec, err := pg.UpsertBinArtifact(req.TaskID, rep, securityActor(r))
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	s.auditAnalysisEvent(r, "binforensics", "inspect_artifact", map[string]any{"artifact_id": rec.ID, "sha256": rec.SHA256, "grade": rec.HardeningGrade})
+	writeJSON(w, 201, rec)
+}
+
+// ---- Patch & Regression handlers ----
+
+func (s *Server) analysisListPatches(w http.ResponseWriter, r *http.Request) {
+	pg := s.pg(w)
+	if pg == nil {
+		return
+	}
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	items, err := pg.ListPatchCandidates(limit)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]any{"candidates": items})
+}
+
+func (s *Server) analysisCreatePatch(w http.ResponseWriter, r *http.Request) {
+	pg := s.pg(w)
+	if pg == nil {
+		return
+	}
+	var req struct {
+		FindingID   *int64   `json:"finding_id"`
+		SASTIssueID *int64   `json:"sast_issue_id"`
+		Title       string   `json:"title"`
+		Rationale   string   `json:"rationale"`
+		RepoDir     string   `json:"repo_dir"`
+		UnifiedDiff string   `json:"unified_diff"`
+		TestCommand []string `json:"test_command"`
+	}
+	if err := decode(r, &req); err != nil {
+		writeErr(w, 400, "bad json: "+err.Error())
+		return
+	}
+	cand, err := pg.CreatePatchCandidate(db.PatchCandidateInput{
+		FindingID:   req.FindingID,
+		SASTIssueID: req.SASTIssueID,
+		Title:       req.Title,
+		Rationale:   req.Rationale,
+		RepoDir:     s.resolveAnalysisPath(req.RepoDir),
+		UnifiedDiff: req.UnifiedDiff,
+		TestCommand: req.TestCommand,
+		CreatedBy:   securityActor(r),
+	})
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	s.auditAnalysisEvent(r, "patch", "create_candidate", map[string]any{"candidate_id": cand.ID, "diff_hash": cand.DiffHash})
+	writeJSON(w, 201, cand)
+}
+
+func (s *Server) analysisVerifyPatch(w http.ResponseWriter, r *http.Request) {
+	pg := s.pg(w)
+	if pg == nil {
+		return
+	}
+	id, ok := pathInt(r, "id")
+	if !ok || id <= 0 {
+		writeErr(w, 400, "bad patch id")
+		return
+	}
+	cand, err := pg.GetPatchCandidate(id)
+	if errors.Is(err, db.ErrAnalysisNotFound) {
+		writeErr(w, 404, "patch candidate not found")
+		return
+	}
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	var req struct {
+		TestCommand []string `json:"test_command"`
+	}
+	_ = decode(r, &req)
+	cmd := req.TestCommand
+	if len(cmd) == 0 {
+		cmd = cand.TestCommand
+	}
+	res, err := patch.VerifyPatch(r.Context(), patch.VerifyRequest{
+		RepoDir:     cand.RepoDir,
+		UnifiedDiff: cand.UnifiedDiff,
+		TestArgv:    cmd,
+	})
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	run, updated, err := pg.RecordPatchRun(cand.ID, res, securityActor(r))
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	s.auditAnalysisEvent(r, "patch", "verify_candidate", map[string]any{
+		"candidate_id": cand.ID, "applied": res.Applied, "tests_passed": res.TestsPassed, "regression_free": res.RegressionFree,
+	})
+	writeJSON(w, 200, map[string]any{"run": run, "candidate": updated})
+}
+
+func (s *Server) analysisListPatchRuns(w http.ResponseWriter, r *http.Request) {
+	pg := s.pg(w)
+	if pg == nil {
+		return
+	}
+	id, ok := pathInt(r, "id")
+	if !ok || id <= 0 {
+		writeErr(w, 400, "bad patch id")
+		return
+	}
+	runs, err := pg.ListPatchRuns(id)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]any{"runs": runs})
+}
+
+func (s *Server) analysisApprovePatch(w http.ResponseWriter, r *http.Request) {
+	s.decidePatchHTTP(w, r, true)
+}
+
+func (s *Server) analysisRejectPatch(w http.ResponseWriter, r *http.Request) {
+	s.decidePatchHTTP(w, r, false)
+}
+
+func (s *Server) decidePatchHTTP(w http.ResponseWriter, r *http.Request, approve bool) {
+	pg := s.pg(w)
+	if pg == nil {
+		return
+	}
+	id, ok := pathInt(r, "id")
+	if !ok || id <= 0 {
+		writeErr(w, 400, "bad patch id")
+		return
+	}
+	var req struct {
+		Note string `json:"note"`
+	}
+	_ = decode(r, &req)
+	cand, err := pg.DecidePatchCandidate(id, approve, req.Note, securityActor(r))
+	if errors.Is(err, db.ErrAnalysisNotFound) {
+		writeErr(w, 404, "patch candidate not found")
+		return
+	}
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	action := "reject_candidate"
+	if approve {
+		action = "approve_candidate"
+	}
+	s.auditAnalysisEvent(r, "patch", action, map[string]any{"candidate_id": id, "status": cand.Status})
+	writeJSON(w, 200, cand)
+}
+
+// ---- Threat-Intel Multi-Hop QA & Timelines handlers ----
+
+func (s *Server) analysisListIntelDocs(w http.ResponseWriter, r *http.Request) {
+	pg := s.pg(w)
+	if pg == nil {
+		return
+	}
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	docs, err := pg.ListIntelDocuments(limit)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]any{"documents": docs})
+}
+
+func (s *Server) analysisIngestIntelDoc(w http.ResponseWriter, r *http.Request) {
+	pg := s.pg(w)
+	if pg == nil {
+		return
+	}
+	var req struct {
+		Title        string `json:"title"`
+		Format       string `json:"format"`
+		SourceURI    string `json:"source_uri"`
+		Content      string `json:"content"`
+		TargetChars  int    `json:"target_chars"`
+		OverlapChars int    `json:"overlap_chars"`
+	}
+	if err := decode(r, &req); err != nil {
+		writeErr(w, 400, "bad json: "+err.Error())
+		return
+	}
+	ing, err := intelqa.IngestDocument(req.Title, req.Format, req.Content, intelqa.ChunkOptions{
+		TargetChars:  req.TargetChars,
+		OverlapChars: req.OverlapChars,
+	})
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	doc, err := pg.SaveIntelDocument(ing, req.SourceURI, securityActor(r))
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	s.auditAnalysisEvent(r, "intelqa", "ingest_document", map[string]any{"document_id": doc.ID, "chunks": doc.ChunkCount, "tainted": doc.TaintedChunks})
+	writeJSON(w, 201, doc)
+}
+
+func (s *Server) analysisSearchIntelChunks(w http.ResponseWriter, r *http.Request) {
+	pg := s.pg(w)
+	if pg == nil {
+		return
+	}
+	q := r.URL.Query()
+	query := strings.TrimSpace(q.Get("q"))
+	if query == "" {
+		writeErr(w, 400, "query parameter q is required")
+		return
+	}
+	docID, _ := strconv.ParseInt(q.Get("document_id"), 10, 64)
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	chunks, err := pg.SearchIntelChunks(query, docID, limit)
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]any{"chunks": chunks})
+}
+
+func (s *Server) analysisReadIntelChunk(w http.ResponseWriter, r *http.Request) {
+	pg := s.pg(w)
+	if pg == nil {
+		return
+	}
+	docID, ok := pathInt(r, "id")
+	if !ok || docID <= 0 {
+		writeErr(w, 400, "bad document id")
+		return
+	}
+	seq64, ok := pathInt(r, "seq")
+	if !ok || seq64 <= 0 {
+		writeErr(w, 400, "bad chunk seq")
+		return
+	}
+	ch, err := pg.GetIntelChunk(docID, int(seq64))
+	if errors.Is(err, db.ErrAnalysisNotFound) {
+		writeErr(w, 404, "chunk not found")
+		return
+	}
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, ch)
+}
+
+func (s *Server) analysisExtractIntelIOCs(w http.ResponseWriter, r *http.Request) {
+	pg := s.pg(w)
+	if pg == nil {
+		return
+	}
+	docID, ok := pathInt(r, "id")
+	if !ok || docID <= 0 {
+		writeErr(w, 400, "bad document id")
+		return
+	}
+	var req struct {
+		SourceID   int64   `json:"source_id"`
+		Confidence float64 `json:"confidence"`
+	}
+	if err := decode(r, &req); err != nil {
+		writeErr(w, 400, "bad json: "+err.Error())
+		return
+	}
+	if req.SourceID <= 0 {
+		writeErr(w, 400, "source_id is required")
+		return
+	}
+	imported, skipped, err := importDocumentIOCsToHub(pg, docID, req.SourceID, req.Confidence, securityActor(r))
+	if errors.Is(err, db.ErrAnalysisNotFound) {
+		writeErr(w, 404, "document not found")
+		return
+	}
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	s.auditAnalysisEvent(r, "intelqa", "extract_iocs", map[string]any{"document_id": docID, "source_id": req.SourceID, "imported": imported})
+	writeJSON(w, 200, map[string]any{"imported": imported, "skipped": skipped})
+}
+
+func (s *Server) analysisListIntelTimelines(w http.ResponseWriter, r *http.Request) {
+	pg := s.pg(w)
+	if pg == nil {
+		return
+	}
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	items, err := pg.ListIntelTimelines(limit)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]any{"timelines": items})
+}
+
+func (s *Server) analysisCreateIntelTimeline(w http.ResponseWriter, r *http.Request) {
+	pg := s.pg(w)
+	if pg == nil {
+		return
+	}
+	var req struct {
+		Title       string                  `json:"title"`
+		Description string                  `json:"description"`
+		DocumentIDs []int64                 `json:"document_ids"`
+		Events      []intelqa.TimelineEvent `json:"events"`
+	}
+	if err := decode(r, &req); err != nil {
+		writeErr(w, 400, "bad json: "+err.Error())
+		return
+	}
+	rec, err := pg.SaveIntelTimeline(req.Title, req.Description, req.DocumentIDs, req.Events, securityActor(r))
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	s.auditAnalysisEvent(r, "intelqa", "create_timeline", map[string]any{"timeline_id": rec.ID, "events": len(rec.Events)})
+	writeJSON(w, 201, rec)
+}

@@ -182,7 +182,8 @@
       "traffic": "流量",
       "workspace": "工作空间",
       "threat-intel": "情报中心",
-      "users": "用户与角色"
+      "users": "用户与角色",
+      "analysis": "安全分析"
     }
   },
   "usersPage": {
