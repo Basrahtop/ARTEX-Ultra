@@ -2018,6 +2018,8 @@ export interface LLMPreset {
   thinking_type?: string;
   reasoning_effort?: string;
   streaming: boolean;
+  input_cost_per_1m_usd?: number;
+  output_cost_per_1m_usd?: number;
   docs_url?: string;
   notes?: string;
   role_efforts?: Record<string, string>;
@@ -2153,8 +2155,20 @@ export interface PatchCandidate {
   created_by: string;
   approved_by?: string;
   approval_note?: string;
+  applied_branch?: string;
+  applied_commit_sha?: string;
+  applied_base_ref?: string;
+  applied_at?: string;
   created_at: string;
   updated_at: string;
+}
+
+export interface PatchBranchExportResult {
+  branch_name: string;
+  base_ref: string;
+  base_commit_sha: string;
+  commit_sha: string;
+  duration_ms: number;
 }
 
 export interface PatchRun {

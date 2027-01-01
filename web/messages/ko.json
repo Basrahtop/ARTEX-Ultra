@@ -4224,7 +4224,10 @@
       "proposeTitle": "보안 패치 후보 제안",
       "proposeDesc": "통합 diff 경로 안전성 검증 후 격리된 git worktree에서 회귀 테스트를 실행하고 RBAC 승인을 거칩니다.",
       "diffTitle": "Unified Diff 및 검증 이력",
-      "inspectBtn": "상세 보기"
+      "inspectBtn": "상세 보기",
+      "exportBranchBtn": "Export Branch",
+      "exportBranchTitle": "Export Approved Patch to New Branch",
+      "exportBranchDesc": "Creates a brand-new local Git branch from your chosen base ref in an isolated worktree without modifying main or the live working tree."
     },
     "intel": {
       "ingestTitle": "장문 위협 권고문 색인",

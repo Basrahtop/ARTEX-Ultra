@@ -4224,7 +4224,10 @@
       "proposeTitle": "Propose Security Patch Candidate",
       "proposeDesc": "Unified diffs are validated for path safety, tested inside an isolated git worktree (live repo untouched), and require RBAC approver sign-off.",
       "diffTitle": "Unified Diff & Verification History",
-      "inspectBtn": "Inspect"
+      "inspectBtn": "Inspect",
+      "exportBranchBtn": "Export Branch",
+      "exportBranchTitle": "Export Approved Patch to New Branch",
+      "exportBranchDesc": "Creates a brand-new local Git branch from your chosen base ref in an isolated worktree without modifying main or the live working tree."
     },
     "intel": {
       "ingestTitle": "Ingest Long-Form Threat Advisory",

@@ -4224,7 +4224,10 @@
       "proposeTitle": "Proponer Parche de Seguridad",
       "proposeDesc": "Valida diffs unificados, ejecuta pruebas de regresión en un git worktree aislado y requiere aprobación RBAC.",
       "diffTitle": "Diff Unificado e Historial de Verificación",
-      "inspectBtn": "Inspeccionar"
+      "inspectBtn": "Inspeccionar",
+      "exportBranchBtn": "Export Branch",
+      "exportBranchTitle": "Export Approved Patch to New Branch",
+      "exportBranchDesc": "Creates a brand-new local Git branch from your chosen base ref in an isolated worktree without modifying main or the live working tree."
     },
     "intel": {
       "ingestTitle": "Ingerir Aviso de Amenazas Extenso",

@@ -9,6 +9,7 @@ import {
   DownloadIcon,
   FileCode2Icon,
   FileSearch2Icon,
+  GitBranchIcon,
   GitPullRequestIcon,
   PlayIcon,
   PlusIcon,
@@ -25,7 +26,7 @@ import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -134,6 +135,12 @@ export default function AppSecAnalysisPage() {
   const [patchRationale, setPatchRationale] = React.useState("");
   const [patchDiff, setPatchDiff] = React.useState("");
   const [patchCmd, setPatchCmd] = React.useState("go test ./...");
+  const [branchDialogOpen, setBranchDialogOpen] = React.useState(false);
+  const [branchTargetPatch, setBranchTargetPatch] = React.useState<PatchCandidate | null>(null);
+  const [branchNameInput, setBranchNameInput] = React.useState("");
+  const [branchBaseRefInput, setBranchBaseRefInput] = React.useState("HEAD");
+  const [branchModelInput, setBranchModelInput] = React.useState("");
+  const [branchExporting, setBranchExporting] = React.useState(false);
 
   // Threat-Intel QA state
   const [docs, setDocs] = React.useState<IntelDocument[]>([]);
@@ -380,6 +387,36 @@ export default function AppSecAnalysisPage() {
       await loadAll();
     } catch (e) {
       toast.error((e as Error).message);
+    }
+  }
+
+  function handleOpenBranchDialog(p: PatchCandidate) {
+    setBranchTargetPatch(p);
+    setBranchNameInput(p.applied_branch ? "" : `artex/patch/patch-${p.id}`);
+    setBranchBaseRefInput(p.applied_base_ref || "HEAD");
+    setBranchModelInput("");
+    setBranchDialogOpen(true);
+  }
+
+  async function handleExportPatchBranch() {
+    if (!branchTargetPatch) return;
+    setBranchExporting(true);
+    try {
+      const res = await api.analysisApplyPatchBranch(branchTargetPatch.id, {
+        branch_name: branchNameInput.trim() || undefined,
+        base_ref: branchBaseRefInput.trim() || undefined,
+        model_label: branchModelInput.trim() || undefined,
+      });
+      toast.success(
+        `Exported patch #${branchTargetPatch.id} to branch ${res.export.branch_name} (${res.export.commit_sha.slice(0, 8)})`,
+      );
+      setSelectedPatch(res.candidate);
+      setBranchDialogOpen(false);
+      await loadAll();
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBranchExporting(false);
     }
   }
 
@@ -831,6 +868,13 @@ export default function AppSecAnalysisPage() {
                       <TableCell>
                         <div className="font-medium text-sm">{p.title}</div>
                         <div className="font-mono text-muted-foreground text-xs">{p.diff_hash.slice(0, 12)}</div>
+                        {p.applied_branch && (
+                          <div className="mt-1 inline-flex items-center gap-1 rounded bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[11px] text-emerald-600 dark:text-emerald-400">
+                            <GitBranchIcon className="size-3" />
+                            <span>{p.applied_branch}</span>
+                            {p.applied_commit_sha ? <span>({p.applied_commit_sha.slice(0, 7)})</span> : null}
+                          </div>
+                        )}
                       </TableCell>
                       <TableCell className="font-mono text-xs">{p.files.join(", ")}</TableCell>
                       <TableCell>
@@ -853,6 +897,11 @@ export default function AppSecAnalysisPage() {
                         <Button size="sm" variant="outline" onClick={() => void handleDecidePatch(p.id, false)}>
                           <XCircleIcon className="size-3.5 text-red-500" /> Reject
                         </Button>
+                        {p.status === "approved" && (
+                          <Button size="sm" variant="default" onClick={() => handleOpenBranchDialog(p)}>
+                            <GitBranchIcon className="size-3.5" /> {t("patches.exportBranchBtn")}
+                          </Button>
+                        )}
                       </TableCell>
                     </TableRow>
                   ))}
@@ -1319,6 +1368,64 @@ export default function AppSecAnalysisPage() {
               )}
             </div>
           ) : null}
+        </DialogContent>
+      </Dialog>
+
+      {/* Export Approved Patch to New Branch Modal */}
+      <Dialog open={branchDialogOpen} onOpenChange={setBranchDialogOpen}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>{t("patches.exportBranchTitle")}</DialogTitle>
+            <DialogDescription>{t("patches.exportBranchDesc")}</DialogDescription>
+          </DialogHeader>
+          {branchTargetPatch && (
+            <div className="space-y-3">
+              <div className="rounded-md bg-muted/60 p-2.5 text-xs">
+                <div className="font-medium">
+                  #{branchTargetPatch.id} — {branchTargetPatch.title}
+                </div>
+                <div className="mt-0.5 font-mono text-muted-foreground">{branchTargetPatch.repo_dir}</div>
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor="branch-name">New Branch Name (optional — leave blank to auto-generate)</Label>
+                <Input
+                  id="branch-name"
+                  placeholder="artex/patch/gemini-helium/patch-1"
+                  value={branchNameInput}
+                  onChange={(e) => setBranchNameInput(e.target.value)}
+                />
+              </div>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <div className="grid gap-1.5">
+                  <Label htmlFor="branch-base-ref">Base Git Ref</Label>
+                  <Input
+                    id="branch-base-ref"
+                    placeholder="HEAD"
+                    value={branchBaseRefInput}
+                    onChange={(e) => setBranchBaseRefInput(e.target.value)}
+                  />
+                </div>
+                <div className="grid gap-1.5">
+                  <Label htmlFor="branch-model">Model Label (for A/B comparisons)</Label>
+                  <Input
+                    id="branch-model"
+                    placeholder="gemini-helium or gemini-4-neon"
+                    value={branchModelInput}
+                    onChange={(e) => setBranchModelInput(e.target.value)}
+                  />
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 pt-1">
+                <Button variant="outline" onClick={() => setBranchDialogOpen(false)} disabled={branchExporting}>
+                  Cancel
+                </Button>
+                <Button onClick={() => void handleExportPatchBranch()} disabled={branchExporting}>
+                  <GitBranchIcon className="size-3.5" />
+                  {branchExporting ? "Exporting..." : t("patches.exportBranchBtn")}
+                </Button>
+              </div>
+            </div>
+          )}
         </DialogContent>
       </Dialog>
     </div>

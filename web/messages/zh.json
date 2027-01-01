@@ -4224,7 +4224,10 @@
       "proposeTitle": "提交安全补丁候选",
       "proposeDesc": "校验统一补丁路径安全，在隔离 git worktree 中验证回归测试（不修改主仓库），并由 RBAC 审批人签核。",
       "diffTitle": "统一差异视图与验证历史",
-      "inspectBtn": "查看详情"
+      "inspectBtn": "查看详情",
+      "exportBranchBtn": "Export Branch",
+      "exportBranchTitle": "Export Approved Patch to New Branch",
+      "exportBranchDesc": "Creates a brand-new local Git branch from your chosen base ref in an isolated worktree without modifying main or the live working tree."
     },
     "intel": {
       "ingestTitle": "导入长文本威胁情报报告",

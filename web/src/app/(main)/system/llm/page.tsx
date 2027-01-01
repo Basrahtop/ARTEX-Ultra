@@ -488,7 +488,7 @@ function ProfileSheet({
               <div className="grid gap-0.5">
                 <Label className="text-sm">Recommended Model Presets</Label>
                 <p className="text-muted-foreground text-xs">
-                  One-click profiles for DeepSeek-V4.1-Flash-1214 (Official API, OpenRouter, self-hosted vLLM/LiteLLM/llama.cpp) and enterprise endpoints.
+                  One-click profiles for Google Gemini (Helium, Neon, Carbon), DeepSeek-V4.1-Flash-1214 (Official API, OpenRouter, self-hosted vLLM/LiteLLM/llama.cpp), and enterprise endpoints.
                 </p>
               </div>
               <div className="flex flex-wrap gap-1.5">
@@ -497,7 +497,7 @@ function ProfileSheet({
                     key={p.id}
                     type="button"
                     size="sm"
-                    variant={p.id === "deepseek-v4.1-flash-official" ? "default" : "outline"}
+                    variant={p.id === "gemini-helium-official" || p.id === "deepseek-v4.1-flash-official" ? "default" : "outline"}
                     title={p.notes || p.base_url}
                     onClick={() => {
                       setName(p.name);
@@ -513,7 +513,12 @@ function ProfileSheet({
                       toast.success(`Applied preset: ${p.name}`);
                     }}
                   >
-                    {p.name}
+                    <span>{p.name}</span>
+                    {p.input_cost_per_1m_usd && p.output_cost_per_1m_usd ? (
+                      <span className="ml-1.5 rounded bg-black/15 px-1 py-0.5 font-mono text-[10px]">
+                        ${p.input_cost_per_1m_usd.toFixed(2)}/${p.output_cost_per_1m_usd.toFixed(2)}
+                      </span>
+                    ) : null}
                   </Button>
                 ))}
               </div>
