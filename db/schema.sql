@@ -2031,9 +2031,17 @@ CREATE TABLE IF NOT EXISTS patch_candidates (
     approved_by          TEXT NOT NULL DEFAULT '',
     approval_note        TEXT NOT NULL DEFAULT '',
     approved_at          TIMESTAMPTZ,
+    applied_branch       TEXT NOT NULL DEFAULT '',
+    applied_commit_sha   TEXT NOT NULL DEFAULT '',
+    applied_base_ref     TEXT NOT NULL DEFAULT '',
+    applied_at           TIMESTAMPTZ,
     created_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at           TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+ALTER TABLE patch_candidates ADD COLUMN IF NOT EXISTS applied_branch     TEXT NOT NULL DEFAULT '';
+ALTER TABLE patch_candidates ADD COLUMN IF NOT EXISTS applied_commit_sha TEXT NOT NULL DEFAULT '';
+ALTER TABLE patch_candidates ADD COLUMN IF NOT EXISTS applied_base_ref   TEXT NOT NULL DEFAULT '';
+ALTER TABLE patch_candidates ADD COLUMN IF NOT EXISTS applied_at         TIMESTAMPTZ;
 CREATE INDEX IF NOT EXISTS idx_patch_candidates_tenant_time ON patch_candidates(tenant_id, id DESC);
 CREATE INDEX IF NOT EXISTS idx_patch_candidates_finding ON patch_candidates(finding_id);
 

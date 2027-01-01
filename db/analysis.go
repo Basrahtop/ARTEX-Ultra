@@ -490,6 +490,10 @@ type PatchCandidate struct {
 	ApprovedBy       string     `json:"approved_by,omitempty"`
 	ApprovalNote     string     `json:"approval_note,omitempty"`
 	ApprovedAt       *time.Time `json:"approved_at,omitempty"`
+	AppliedBranch    string     `json:"applied_branch,omitempty"`
+	AppliedCommitSHA string     `json:"applied_commit_sha,omitempty"`
+	AppliedBaseRef   string     `json:"applied_base_ref,omitempty"`
+	AppliedAt        *time.Time `json:"applied_at,omitempty"`
 	CreatedAt        time.Time  `json:"created_at"`
 	UpdatedAt        time.Time  `json:"updated_at"`
 }
@@ -561,6 +565,7 @@ func (d *DB) GetPatchCandidate(id int64) (*PatchCandidate, error) {
 SELECT id, finding_id, sast_issue_id, title, rationale, repo_dir, unified_diff,
        diff_hash, files, test_command, status, first_attempt_pass, regression_free,
        retest_verdict, created_by, approved_by, approval_note, approved_at,
+       applied_branch, applied_commit_sha, applied_base_ref, applied_at,
        created_at, updated_at
 FROM patch_candidates
 WHERE tenant_id = $1 AND id = $2`, DefaultTenant, id)
@@ -582,6 +587,7 @@ func (d *DB) ListPatchCandidates(limit int) ([]PatchCandidate, error) {
 SELECT id, finding_id, sast_issue_id, title, rationale, repo_dir, unified_diff,
        diff_hash, files, test_command, status, first_attempt_pass, regression_free,
        retest_verdict, created_by, approved_by, approval_note, approved_at,
+       applied_branch, applied_commit_sha, applied_base_ref, applied_at,
        created_at, updated_at
 FROM patch_candidates
 WHERE tenant_id = $1
@@ -606,12 +612,13 @@ func scanPatchCandidate(sc rowScanner) (PatchCandidate, error) {
 	var c PatchCandidate
 	var findingID, sastID sql.NullInt64
 	var filesRaw, cmdRaw []byte
-	var approvedAt sql.NullTime
+	var approvedAt, appliedAt sql.NullTime
 	if err := sc.Scan(
 		&c.ID, &findingID, &sastID, &c.Title, &c.Rationale, &c.RepoDir,
 		&c.UnifiedDiff, &c.DiffHash, &filesRaw, &cmdRaw, &c.Status,
 		&c.FirstAttemptPass, &c.RegressionFree, &c.RetestVerdict,
 		&c.CreatedBy, &c.ApprovedBy, &c.ApprovalNote, &approvedAt,
+		&c.AppliedBranch, &c.AppliedCommitSHA, &c.AppliedBaseRef, &appliedAt,
 		&c.CreatedAt, &c.UpdatedAt,
 	); err != nil {
 		return c, err
@@ -627,6 +634,10 @@ func scanPatchCandidate(sc rowScanner) (PatchCandidate, error) {
 	if approvedAt.Valid {
 		t := approvedAt.Time
 		c.ApprovedAt = &t
+	}
+	if appliedAt.Valid {
+		t := appliedAt.Time
+		c.AppliedAt = &t
 	}
 	c.Files = decodeStringSlice(filesRaw)
 	c.TestCommand = decodeStringSlice(cmdRaw)
@@ -747,6 +758,34 @@ WHERE tenant_id = $4 AND id = $5`,
 	return d.GetPatchCandidate(id)
 }
 
+// RecordPatchBranchExport stores the newly created branch name, base ref, and
+// commit SHA after an approved patch is exported to a dedicated local branch.
+func (d *DB) RecordPatchBranchExport(id int64, out *patch.ApplyBranchResult) (*PatchCandidate, error) {
+	if out == nil {
+		return nil, errors.New("branch export result is nil")
+	}
+	res, err := d.Exec(`
+UPDATE patch_candidates
+SET applied_branch = $1,
+    applied_commit_sha = $2,
+    applied_base_ref = $3,
+    applied_at = now(),
+    updated_at = now()
+WHERE tenant_id = $4 AND id = $5`,
+		strings.TrimSpace(out.BranchName),
+		strings.TrimSpace(out.CommitSHA),
+		strings.TrimSpace(out.BaseRef),
+		DefaultTenant, id,
+	)
+	if err != nil {
+		return nil, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return nil, ErrAnalysisNotFound
+	}
+	return d.GetPatchCandidate(id)
+}
+
 // ---- U.4 Long-Form Threat-Intel Multi-Hop QA & Timelines ----
 
 type IntelDocumentRecord struct {
@@ -765,18 +804,18 @@ type IntelDocumentRecord struct {
 }
 
 type IntelChunkRecord struct {
-	ID            int64  `json:"id"`
-	DocumentID    int64  `json:"document_id"`
-	DocumentTitle string `json:"document_title,omitempty"`
-	Seq           int    `json:"seq"`
-	Citation      string `json:"citation"`
-	SectionTitle  string `json:"section_title"`
-	StartLine     int    `json:"start_line"`
-	EndLine       int    `json:"end_line"`
-	TokenEstimate int    `json:"token_estimate"`
-	Content       string `json:"content"`
-	Tainted       bool   `json:"tainted"`
-	TaintReason   string `json:"taint_reason,omitempty"`
+	ID            int64   `json:"id"`
+	DocumentID    int64   `json:"document_id"`
+	DocumentTitle string  `json:"document_title,omitempty"`
+	Seq           int     `json:"seq"`
+	Citation      string  `json:"citation"`
+	SectionTitle  string  `json:"section_title"`
+	StartLine     int     `json:"start_line"`
+	EndLine       int     `json:"end_line"`
+	TokenEstimate int     `json:"token_estimate"`
+	Content       string  `json:"content"`
+	Tainted       bool    `json:"tainted"`
+	TaintReason   string  `json:"taint_reason,omitempty"`
 	Rank          float64 `json:"rank,omitempty"`
 }
 
